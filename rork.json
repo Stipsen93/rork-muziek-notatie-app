@@ -1,7 +1,13 @@
 {
+  "$schema": "https://rork.com/schema/rork.json",
   "apps": [
     {
       "name": "Issimo",
+      "path": "expo",
+      "framework": "react-native"
+    },
+    {
+      "name": "Music Practice App",
       "path": "expo",
       "framework": "react-native"
     }

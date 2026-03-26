@@ -11,28 +11,22 @@ void SplashScreen.preventAutoHideAsync();
 
 const queryClient = new QueryClient();
 
-function useProtectedRoute() {
+function RootLayoutNav() {
   const { isAuthenticated, isInitialized } = useAuth();
-  const segments = useSegments();
   const router = useRouter();
+  const segments = useSegments();
 
   useEffect(() => {
     if (!isInitialized) return;
 
-    const inAuthScreen = segments[0] === 'auth';
+    const inAuthScreen = segments[0] === "auth";
 
     if (!isAuthenticated && !inAuthScreen) {
-      console.log('[Nav] Not authenticated, redirecting to auth');
-      router.replace('/auth');
+      router.replace("/auth");
     } else if (isAuthenticated && inAuthScreen) {
-      console.log('[Nav] Authenticated, redirecting to home');
-      router.replace('/');
+      router.replace("/");
     }
   }, [isAuthenticated, isInitialized, segments, router]);
-}
-
-function RootLayoutNav() {
-  useProtectedRoute();
 
   return (
     <Stack
@@ -43,28 +37,13 @@ function RootLayoutNav() {
         contentStyle: { backgroundColor: Colors.background },
       }}
     >
-      <Stack.Screen name="auth" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen
-        name="add-song"
-        options={{ presentation: "modal", title: "New Song" }}
-      />
-      <Stack.Screen
-        name="create-folder"
-        options={{ presentation: "modal", title: "New Folder" }}
-      />
-      <Stack.Screen
-        name="song/[id]"
-        options={{ title: "Song" }}
-      />
-      <Stack.Screen
-        name="folder/[id]"
-        options={{ title: "Folder" }}
-      />
-      <Stack.Screen
-        name="explore-user/[id]"
-        options={{ title: "Gebruiker" }}
-      />
+      <Stack.Screen name="auth" options={{ headerShown: false }} />
+      <Stack.Screen name="add-song" options={{ title: "Add Song", presentation: "modal" }} />
+      <Stack.Screen name="create-folder" options={{ title: "Create Folder", presentation: "modal" }} />
+      <Stack.Screen name="song/[id]" options={{ title: "Song" }} />
+      <Stack.Screen name="folder/[id]" options={{ title: "Folder" }} />
+      <Stack.Screen name="explore-user/[id]" options={{ title: "User" }} />
     </Stack>
   );
 }

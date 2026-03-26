@@ -1,5 +1,5 @@
 import { Tabs } from "expo-router";
-import { Music, Search, User } from "lucide-react-native";
+import { Music, Compass, User } from "lucide-react-native";
 import React from "react";
 import Colors from "@/constants/colors";
 
@@ -9,32 +9,32 @@ export default function TabLayout() {
       screenOptions={{
         tabBarActiveTintColor: Colors.primary,
         tabBarInactiveTintColor: Colors.textMuted,
-        headerShown: false,
         tabBarStyle: {
-          backgroundColor: Colors.tabBar,
-          borderTopColor: Colors.tabBarBorder,
+          backgroundColor: Colors.surface,
+          borderTopColor: Colors.border,
         },
+        headerShown: false,
       }}
     >
       <Tabs.Screen
         name="(songs)"
         options={{
           title: "Library",
-          tabBarIcon: ({ color, size }) => <Music color={color} size={size} />,
+          tabBarIcon: ({ color }) => <Music color={color} size={22} />,
         }}
       />
       <Tabs.Screen
         name="explore"
         options={{
           title: "Explore",
-          tabBarIcon: ({ color, size }) => <Search color={color} size={size} />,
+          tabBarIcon: ({ color }) => <Compass color={color} size={22} />,
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
           title: "Profile",
-          tabBarIcon: ({ color, size }) => <User color={color} size={size} />,
+          tabBarIcon: ({ color }) => <User color={color} size={22} />,
         }}
       />
     </Tabs>
