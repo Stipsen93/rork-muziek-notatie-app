@@ -218,7 +218,7 @@ function songToEditorLines(song: Song): EditorLine[] {
 export default function AddSongScreen() {
   const router = useRouter();
   const { editId, folderId: paramFolderId } = useLocalSearchParams<{ editId?: string; folderId?: string }>();
-  const { addSong, updateSong, songs, folders } = useSongs();
+  const { addSong, updateSong, songs, folders, profile } = useSongs();
 
   const editingSong = useMemo(() => {
     if (!editId) return null;
@@ -227,6 +227,7 @@ export default function AddSongScreen() {
 
   const [title, setTitle] = useState('');
   const [selectedInstrument, setSelectedInstrument] = useState<string | null>(null);
+  const [defaultInstrumentApplied, setDefaultInstrumentApplied] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [expandedNote, setExpandedNote] = useState<string | null>(null);
   const [lyricsMode, setLyricsMode] = useState<LyricsMode>('with');
@@ -247,6 +248,14 @@ export default function AddSongScreen() {
   const inputRef = useRef<TextInput>(null);
   const scrollRef = useRef<ScrollView>(null);
   const expandAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!editingSong && !defaultInstrumentApplied && profile.defaultInstrument) {
+      setSelectedInstrument(profile.defaultInstrument);
+      setDefaultInstrumentApplied(true);
+      console.log('[AddSong] Applied default instrument from profile:', profile.defaultInstrument);
+    }
+  }, [editingSong, defaultInstrumentApplied, profile.defaultInstrument]);
 
   useEffect(() => {
     if (editingSong && !initialized) {

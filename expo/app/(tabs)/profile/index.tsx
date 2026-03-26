@@ -22,11 +22,14 @@ import {
 } from 'lucide-react-native';
 import Colors from '@/constants/colors';
 import { useSongs } from '@/hooks/useSongsContext';
+import { useAuth } from '@/hooks/useAuthContext';
 import { getInstrument, INSTRUMENTS } from '@/constants/instruments';
+import { LogOut } from 'lucide-react-native';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { profile, folders, songs, updateProfile, deleteFolder } = useSongs();
+  const { profileData, signOut, signOutLoading } = useAuth();
   const [editingName, setEditingName] = useState(false);
   const [nameValue, setNameValue] = useState(profile.name);
   const [showInstrumentPicker, setShowInstrumentPicker] = useState(false);
@@ -88,7 +91,7 @@ export default function ProfileScreen() {
             </View>
           ) : (
             <TouchableOpacity onPress={() => setEditingName(true)}>
-              <Text style={styles.profileName}>{profile.name}</Text>
+              <Text style={styles.profileName}>{profileData?.username || profile.name}</Text>
             </TouchableOpacity>
           )}
           <Text style={styles.profileStats}>
@@ -190,6 +193,33 @@ export default function ProfileScreen() {
             );
           })
         )}
+      </View>
+      <View style={styles.section}>
+        <TouchableOpacity
+          style={styles.logoutButton}
+          onPress={() => {
+            Alert.alert(
+              'Uitloggen',
+              'Weet je zeker dat je wilt uitloggen?',
+              [
+                { text: 'Annuleren', style: 'cancel' },
+                {
+                  text: 'Uitloggen',
+                  style: 'destructive',
+                  onPress: () => void signOut(),
+                },
+              ]
+            );
+          }}
+          disabled={signOutLoading}
+          activeOpacity={0.7}
+          testID="logout-button"
+        >
+          <LogOut color={Colors.error} size={18} />
+          <Text style={styles.logoutText}>
+            {signOutLoading ? 'Uitloggen...' : 'Uitloggen'}
+          </Text>
+        </TouchableOpacity>
       </View>
     </ScrollView>
   );
@@ -381,5 +411,21 @@ const styles = StyleSheet.create({
   },
   deleteButton: {
     padding: 14,
+  },
+  logoutButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: Colors.errorMuted,
+    borderRadius: 14,
+    paddingVertical: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 92, 92, 0.25)',
+  },
+  logoutText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.error,
   },
 });
