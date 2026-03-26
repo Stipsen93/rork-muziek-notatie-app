@@ -1,14 +1,15 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import createContextHook from '@nkzw/create-context-hook';
 import { Song, Folder, UserProfile, LyricLine } from '@/types/music';
 import { generateId } from '@/utils/helpers';
 import { supabase } from '@/utils/supabase';
+import { useAuth } from '@/hooks/useAuthContext';
 
-const SONGS_KEY = 'issimo_songs';
-const FOLDERS_KEY = 'issimo_folders';
-const PROFILE_KEY = 'issimo_profile';
+const getSongsKey = (userId: string) => `issimo_songs_${userId}`;
+const getFoldersKey = (userId: string) => `issimo_folders_${userId}`;
+const getProfileKey = (userId: string) => `issimo_profile_${userId}`;
 
 const DEFAULT_PROFILE: UserProfile = {
   name: 'Musician',
@@ -17,34 +18,56 @@ const DEFAULT_PROFILE: UserProfile = {
 
 export const [SongsProvider, useSongs] = createContextHook(() => {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const prevUserIdRef = useRef<string | null>(null);
   const [songs, setSongs] = useState<Song[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
 
+  useEffect(() => {
+    if (prevUserIdRef.current !== userId) {
+      console.log('[Songs] User changed from', prevUserIdRef.current, 'to', userId);
+      setSongs([]);
+      setFolders([]);
+      setProfile(DEFAULT_PROFILE);
+      prevUserIdRef.current = userId;
+      void queryClient.invalidateQueries({ queryKey: ['songs'] });
+      void queryClient.invalidateQueries({ queryKey: ['folders'] });
+      void queryClient.invalidateQueries({ queryKey: ['profile'] });
+    }
+  }, [userId, queryClient]);
+
   const songsQuery = useQuery({
-    queryKey: ['songs'],
+    queryKey: ['songs', userId],
     queryFn: async () => {
-      const stored = await AsyncStorage.getItem(SONGS_KEY);
+      if (!userId) return [];
+      const stored = await AsyncStorage.getItem(getSongsKey(userId));
       if (!stored) return [];
       const parsed = JSON.parse(stored) as Song[];
       return parsed.map((s) => ({ ...s, folderIds: s.folderIds ?? [] }));
     },
+    enabled: !!userId,
   });
 
   const foldersQuery = useQuery({
-    queryKey: ['folders'],
+    queryKey: ['folders', userId],
     queryFn: async () => {
-      const stored = await AsyncStorage.getItem(FOLDERS_KEY);
+      if (!userId) return [];
+      const stored = await AsyncStorage.getItem(getFoldersKey(userId));
       return stored ? (JSON.parse(stored) as Folder[]) : [];
     },
+    enabled: !!userId,
   });
 
   const profileQuery = useQuery({
-    queryKey: ['profile'],
+    queryKey: ['profile', userId],
     queryFn: async () => {
-      const stored = await AsyncStorage.getItem(PROFILE_KEY);
+      if (!userId) return DEFAULT_PROFILE;
+      const stored = await AsyncStorage.getItem(getProfileKey(userId));
       return stored ? (JSON.parse(stored) as UserProfile) : DEFAULT_PROFILE;
     },
+    enabled: !!userId,
   });
 
   useEffect(() => {
@@ -61,31 +84,34 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
 
   const saveSongsMutation = useMutation({
     mutationFn: async (updated: Song[]) => {
-      await AsyncStorage.setItem(SONGS_KEY, JSON.stringify(updated));
+      if (!userId) return updated;
+      await AsyncStorage.setItem(getSongsKey(userId), JSON.stringify(updated));
       return updated;
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['songs'] });
+      void queryClient.invalidateQueries({ queryKey: ['songs', userId] });
     },
   });
 
   const saveFoldersMutation = useMutation({
     mutationFn: async (updated: Folder[]) => {
-      await AsyncStorage.setItem(FOLDERS_KEY, JSON.stringify(updated));
+      if (!userId) return updated;
+      await AsyncStorage.setItem(getFoldersKey(userId), JSON.stringify(updated));
       return updated;
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['folders'] });
+      void queryClient.invalidateQueries({ queryKey: ['folders', userId] });
     },
   });
 
   const saveProfileMutation = useMutation({
     mutationFn: async (updated: UserProfile) => {
-      await AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(updated));
+      if (!userId) return updated;
+      await AsyncStorage.setItem(getProfileKey(userId), JSON.stringify(updated));
       return updated;
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['profile'] });
+      void queryClient.invalidateQueries({ queryKey: ['profile', userId] });
     },
   });
 
@@ -362,8 +388,8 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
 
       setSongs(mergedSongs);
       setFolders(mergedFolders);
-      await AsyncStorage.setItem(SONGS_KEY, JSON.stringify(mergedSongs));
-      await AsyncStorage.setItem(FOLDERS_KEY, JSON.stringify(mergedFolders));
+      await AsyncStorage.setItem(getSongsKey(userId), JSON.stringify(mergedSongs));
+      await AsyncStorage.setItem(getFoldersKey(userId), JSON.stringify(mergedFolders));
 
       console.log('[Sync] Sync complete. Songs:', mergedSongs.length, 'Folders:', mergedFolders.length);
     } catch (err) {
