@@ -234,7 +234,7 @@ export default function SongViewerScreen() {
               onPress={() => {
                 router.back();
                 setTimeout(() => {
-                  router.replace('/(tabs)/(songs)');
+                  router.replace('/(tabs)/(songs)?tab=bubblemap');
                 }, 100);
               }}
               activeOpacity={0.7}

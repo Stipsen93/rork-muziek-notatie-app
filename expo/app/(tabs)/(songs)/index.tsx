@@ -12,7 +12,7 @@ import {
   Platform,
   Easing,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Plus, Search, MusicIcon, FolderOpen, Music, ArrowLeft } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import Colors from '@/constants/colors';
@@ -326,10 +326,18 @@ function BubbleView({
 
 export default function SongsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string }>();
   const { isLoading, folders, songs, getSongsInFolder, getUnfiledSongs } = useSongs();
   const [search, setSearch] = useState('');
   const filteredSongs = useFilteredSongs(search);
   const [activeTab, setActiveTab] = useState<TabMode>('songs');
+
+  useEffect(() => {
+    if (params.tab === 'bubblemap') {
+      setActiveTab('bubblemap');
+      setBubblemapFolder(null);
+    }
+  }, [params.tab]);
   const [showFabMenu, setShowFabMenu] = useState(false);
   const fabMenuAnim = useRef(new Animated.Value(0)).current;
   const [bubblemapFolder, setBubblemapFolder] = useState<string | null>(null);
