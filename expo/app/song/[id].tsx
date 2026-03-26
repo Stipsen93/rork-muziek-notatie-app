@@ -50,20 +50,33 @@ export default function SongViewerScreen() {
     []
   );
 
+  const [lineWidth, setLineWidth] = useState<number>(0);
+
+  const handleContentLayout = useCallback((e: { nativeEvent: { layout: { width: number } } }) => {
+    setLineWidth(e.nativeEvent.layout.width - 32);
+  }, []);
+
   const transposedLines = useMemo(() => {
     if (!song) return [];
+    const effectiveWidth = lineWidth > 0 ? lineWidth : 300;
     return song.lines.map((line) => {
+      const virtualText = line.text || '1 2 3 4';
+      const totalLen = virtualText.length;
+
       const rawChords = line.chords
-        .map((c) => ({
-          ...c,
-          chord: transposeChord(c.chord, song.sourceInstrument, viewInstrument),
-        }))
-        .sort((a, b) => a.charIndex - b.charIndex);
+        .map((c) => {
+          const fraction = totalLen > 0 ? Math.min(1, Math.max(0, c.charIndex / totalLen)) : 0;
+          return {
+            ...c,
+            chord: transposeChord(c.chord, song.sourceInstrument, viewInstrument),
+            fraction,
+          };
+        })
+        .sort((a, b) => a.fraction - b.fraction);
 
       const resolvedPositions: number[] = [];
       for (let i = 0; i < rawChords.length; i++) {
-        const chord = rawChords[i];
-        let pos = chord.charIndex * CHAR_WIDTH;
+        let pos = rawChords[i].fraction * effectiveWidth;
 
         if (resolvedPositions.length > 0) {
           const prevIdx = resolvedPositions.length - 1;
@@ -81,7 +94,7 @@ export default function SongViewerScreen() {
         chords: rawChords.map((c, i) => ({ ...c, resolvedLeft: resolvedPositions[i] })),
       };
     });
-  }, [song, viewInstrument]);
+  }, [song, viewInstrument, lineWidth]);
 
   const handleDelete = useCallback(() => {
     if (!song) return;
@@ -173,6 +186,7 @@ export default function SongViewerScreen() {
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        onLayout={handleContentLayout}
       >
         {transposedLines.map((line) => (
           <View key={line.id} style={styles.lineBlock}>

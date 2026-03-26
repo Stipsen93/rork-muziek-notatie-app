@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import Colors from '@/constants/colors';
 import { LyricLine } from '@/types/music';
@@ -18,18 +18,51 @@ interface ChordDisplayProps {
 }
 
 function ChordDisplayInner({ lines, sourceInstrument, viewInstrument }: ChordDisplayProps) {
+  const [containerWidth, setContainerWidth] = useState<number>(0);
+
+  const handleLayout = useCallback((e: { nativeEvent: { layout: { width: number } } }) => {
+    setContainerWidth(e.nativeEvent.layout.width - 32);
+  }, []);
+
   const transposedLines = useMemo(() => {
-    return lines.map((line) => ({
-      ...line,
-      chords: line.chords.map((c) => ({
-        ...c,
-        chord: transposeChord(c.chord, sourceInstrument, viewInstrument),
-      })),
-    }));
-  }, [lines, sourceInstrument, viewInstrument]);
+    const effectiveWidth = containerWidth > 0 ? containerWidth : 300;
+    return lines.map((line) => {
+      const virtualText = line.text || '1 2 3 4';
+      const totalLen = virtualText.length;
+
+      const chords = line.chords
+        .map((c) => {
+          const fraction = totalLen > 0 ? Math.min(1, Math.max(0, c.charIndex / totalLen)) : 0;
+          return {
+            ...c,
+            chord: transposeChord(c.chord, sourceInstrument, viewInstrument),
+            fraction,
+          };
+        })
+        .sort((a, b) => a.fraction - b.fraction);
+
+      const resolvedPositions: number[] = [];
+      for (let i = 0; i < chords.length; i++) {
+        let pos = chords[i].fraction * effectiveWidth;
+        if (resolvedPositions.length > 0) {
+          const prevIdx = resolvedPositions.length - 1;
+          const prevEnd = resolvedPositions[prevIdx] + chords[prevIdx].chord.length * CHAR_WIDTH + 6;
+          if (pos < prevEnd) {
+            pos = prevEnd;
+          }
+        }
+        resolvedPositions.push(pos);
+      }
+
+      return {
+        ...line,
+        chords: chords.map((c, i) => ({ ...c, resolvedLeft: resolvedPositions[i] })),
+      };
+    });
+  }, [lines, sourceInstrument, viewInstrument, containerWidth]);
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={handleLayout}>
       {transposedLines.map((line) => (
         <View key={line.id} style={styles.lineBlock}>
           {line.chords.length > 0 && (
@@ -39,7 +72,7 @@ function ChordDisplayInner({ lines, sourceInstrument, viewInstrument }: ChordDis
                   key={chord.id}
                   style={[
                     styles.chordText,
-                    { left: chord.charIndex * CHAR_WIDTH },
+                    { left: (chord as { resolvedLeft?: number }).resolvedLeft ?? 0 },
                   ]}
                 >
                   {chord.chord}
