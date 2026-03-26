@@ -221,6 +221,7 @@ export default function ProfileScreen() {
           </Text>
         </TouchableOpacity>
       </View>
+      <Text style={styles.versionText}>Versie 1.0</Text>
     </ScrollView>
   );
 }
@@ -427,5 +428,12 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600' as const,
     color: Colors.error,
+  },
+  versionText: {
+    textAlign: 'center' as const,
+    fontSize: 12,
+    color: Colors.textMuted,
+    marginTop: 24,
+    marginBottom: 8,
   },
 });
