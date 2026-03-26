@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Stack } from "expo-router";
+import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { AuthProvider, useAuth } from "@/hooks/useAuthContext";
 import { SongsProvider } from "@/hooks/useSongsContext";
 import Colors from "@/constants/colors";
 
@@ -10,7 +11,29 @@ void SplashScreen.preventAutoHideAsync();
 
 const queryClient = new QueryClient();
 
+function useProtectedRoute() {
+  const { isAuthenticated, isInitialized } = useAuth();
+  const segments = useSegments();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!isInitialized) return;
+
+    const inAuthScreen = segments[0] === 'auth';
+
+    if (!isAuthenticated && !inAuthScreen) {
+      console.log('[Nav] Not authenticated, redirecting to auth');
+      router.replace('/auth');
+    } else if (isAuthenticated && inAuthScreen) {
+      console.log('[Nav] Authenticated, redirecting to home');
+      router.replace('/');
+    }
+  }, [isAuthenticated, isInitialized, segments, router]);
+}
+
 function RootLayoutNav() {
+  useProtectedRoute();
+
   return (
     <Stack
       screenOptions={{
@@ -20,6 +43,7 @@ function RootLayoutNav() {
         contentStyle: { backgroundColor: Colors.background },
       }}
     >
+      <Stack.Screen name="auth" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen
         name="add-song"
@@ -49,9 +73,11 @@ export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
       <GestureHandlerRootView style={{ flex: 1 }}>
-        <SongsProvider>
-          <RootLayoutNav />
-        </SongsProvider>
+        <AuthProvider>
+          <SongsProvider>
+            <RootLayoutNav />
+          </SongsProvider>
+        </AuthProvider>
       </GestureHandlerRootView>
     </QueryClientProvider>
   );
