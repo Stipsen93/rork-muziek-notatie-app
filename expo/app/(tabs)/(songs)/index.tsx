@@ -11,6 +11,7 @@ import {
   Dimensions,
   Platform,
   Easing,
+  RefreshControl,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Plus, Search, MusicIcon, FolderOpen, Music, ArrowLeft } from 'lucide-react-native';
@@ -327,7 +328,7 @@ function BubbleView({
 export default function SongsScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
-  const { isLoading, folders, songs, getSongsInFolder, getUnfiledSongs } = useSongs();
+  const { isLoading, isRefreshing, folders, songs, getSongsInFolder, getUnfiledSongs, syncWithSupabase } = useSongs();
   const [search, setSearch] = useState('');
   const filteredSongs = useFilteredSongs(search);
   const [activeTab, setActiveTab] = useState<TabMode>('songs');
@@ -558,6 +559,15 @@ export default function SongsScreen() {
             contentContainerStyle={styles.list}
             ListEmptyComponent={renderEmpty}
             showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl
+                refreshing={isRefreshing}
+                onRefresh={syncWithSupabase}
+                tintColor={Colors.primary}
+                colors={[Colors.primary]}
+                progressBackgroundColor={Colors.card}
+              />
+            }
           />
 
           {showFabMenu && (

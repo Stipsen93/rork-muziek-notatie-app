@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import createContextHook from '@nkzw/create-context-hook';
 import { Song, Folder, UserProfile, LyricLine } from '@/types/music';
 import { generateId } from '@/utils/helpers';
+import { supabase } from '@/utils/supabase';
 
 const SONGS_KEY = 'issimo_songs';
 const FOLDERS_KEY = 'issimo_folders';
@@ -209,11 +210,175 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
 
   const isLoading = songsQuery.isLoading || foldersQuery.isLoading || profileQuery.isLoading;
 
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+
+  const syncWithSupabase = useCallback(async () => {
+    console.log('[Sync] Starting Supabase sync...');
+    setIsRefreshing(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) {
+        console.log('[Sync] No authenticated user, skipping sync');
+        setIsRefreshing(false);
+        return;
+      }
+      const userId = session.user.id;
+
+      const localSongs = [...songs];
+      const localFolders = [...folders];
+
+      const [songsResult, foldersResult] = await Promise.all([
+        supabase.from('songs').select('*').eq('user_id', userId),
+        supabase.from('folders').select('*').eq('user_id', userId),
+      ]);
+
+      if (songsResult.error) {
+        console.log('[Sync] Error fetching songs:', songsResult.error.message);
+        throw songsResult.error;
+      }
+      if (foldersResult.error) {
+        console.log('[Sync] Error fetching folders:', foldersResult.error.message);
+        throw foldersResult.error;
+      }
+
+      const remoteSongs = (songsResult.data ?? []) as Array<{
+        id: string;
+        user_id: string;
+        title: string;
+        artist: string;
+        source_instrument: string;
+        lines: LyricLine[];
+        folder_ids: string[];
+        is_public: boolean;
+        created_at: string;
+        updated_at: string;
+      }>;
+      const remoteFolders = (foldersResult.data ?? []) as Array<{
+        id: string;
+        user_id: string;
+        name: string;
+        is_public: boolean;
+        created_at: string;
+      }>;
+
+      console.log('[Sync] Remote songs:', remoteSongs.length, 'Remote folders:', remoteFolders.length);
+      console.log('[Sync] Local songs:', localSongs.length, 'Local folders:', localFolders.length);
+
+      const remoteSongIds = new Set(remoteSongs.map((s) => s.id));
+      const remoteFolderIds = new Set(remoteFolders.map((f) => f.id));
+
+      const songsToUpload = localSongs.filter((s) => !remoteSongIds.has(s.id));
+      const foldersToUpload = localFolders.filter((f) => !remoteFolderIds.has(f.id));
+
+      if (foldersToUpload.length > 0) {
+        console.log('[Sync] Uploading', foldersToUpload.length, 'folders');
+        const { error } = await supabase.from('folders').upsert(
+          foldersToUpload.map((f) => ({
+            id: f.id,
+            user_id: userId,
+            name: f.name,
+            is_public: f.isPublic,
+            created_at: new Date(f.createdAt).toISOString(),
+          }))
+        );
+        if (error) console.log('[Sync] Folder upload error:', error.message);
+      }
+
+      if (songsToUpload.length > 0) {
+        console.log('[Sync] Uploading', songsToUpload.length, 'songs');
+        const { error } = await supabase.from('songs').upsert(
+          songsToUpload.map((s) => ({
+            id: s.id,
+            user_id: userId,
+            title: s.title,
+            artist: s.artist,
+            source_instrument: s.sourceInstrument,
+            lines: s.lines,
+            folder_ids: s.folderIds,
+            is_public: s.isPublic,
+            created_at: new Date(s.createdAt).toISOString(),
+            updated_at: new Date(s.updatedAt).toISOString(),
+          }))
+        );
+        if (error) console.log('[Sync] Song upload error:', error.message);
+      }
+
+      const localSongIds = new Set(localSongs.map((s) => s.id));
+      const localFolderIdSet = new Set(localFolders.map((f) => f.id));
+
+      const newRemoteSongs = remoteSongs.filter((s) => !localSongIds.has(s.id));
+      const newRemoteFolders = remoteFolders.filter((f) => !localFolderIdSet.has(f.id));
+
+      const existingRemoteSongs = remoteSongs.filter((s) => localSongIds.has(s.id));
+
+      let mergedSongs = [...localSongs];
+
+      for (const rs of existingRemoteSongs) {
+        const localIdx = mergedSongs.findIndex((s) => s.id === rs.id);
+        if (localIdx !== -1) {
+          const remoteUpdated = new Date(rs.updated_at).getTime();
+          if (remoteUpdated > mergedSongs[localIdx].updatedAt) {
+            mergedSongs[localIdx] = {
+              id: rs.id,
+              title: rs.title,
+              artist: rs.artist,
+              sourceInstrument: rs.source_instrument,
+              lines: rs.lines,
+              folderIds: rs.folder_ids ?? [],
+              isPublic: rs.is_public,
+              createdAt: new Date(rs.created_at).getTime(),
+              updatedAt: remoteUpdated,
+            };
+          }
+        }
+      }
+
+      for (const rs of newRemoteSongs) {
+        mergedSongs.push({
+          id: rs.id,
+          title: rs.title,
+          artist: rs.artist,
+          sourceInstrument: rs.source_instrument,
+          lines: rs.lines,
+          folderIds: rs.folder_ids ?? [],
+          isPublic: rs.is_public,
+          createdAt: new Date(rs.created_at).getTime(),
+          updatedAt: new Date(rs.updated_at).getTime(),
+        });
+      }
+
+      let mergedFolders = [...localFolders];
+      for (const rf of newRemoteFolders) {
+        mergedFolders.push({
+          id: rf.id,
+          name: rf.name,
+          isPublic: rf.is_public,
+          createdAt: new Date(rf.created_at).getTime(),
+        });
+      }
+
+      mergedSongs.sort((a, b) => b.createdAt - a.createdAt);
+      mergedFolders.sort((a, b) => b.createdAt - a.createdAt);
+
+      setSongs(mergedSongs);
+      setFolders(mergedFolders);
+      await AsyncStorage.setItem(SONGS_KEY, JSON.stringify(mergedSongs));
+      await AsyncStorage.setItem(FOLDERS_KEY, JSON.stringify(mergedFolders));
+
+      console.log('[Sync] Sync complete. Songs:', mergedSongs.length, 'Folders:', mergedFolders.length);
+    } catch (err) {
+      console.log('[Sync] Sync error:', err);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [songs, folders]);
+
   return useMemo(() => ({
     songs,
     folders,
     profile,
     isLoading,
+    isRefreshing,
     addSong,
     updateSong,
     deleteSong,
@@ -224,10 +389,12 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
     updateProfile,
     getSongsInFolder,
     getUnfiledSongs,
+    syncWithSupabase,
   }), [
-    songs, folders, profile, isLoading,
+    songs, folders, profile, isLoading, isRefreshing,
     addSong, updateSong, deleteSong, importSong,
     addFolder, updateFolder, deleteFolder, updateProfile, getSongsInFolder, getUnfiledSongs,
+    syncWithSupabase,
   ]);
 });
 
