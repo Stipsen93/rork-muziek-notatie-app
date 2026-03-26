@@ -226,10 +226,8 @@ function AnimatedBubble({
       >
         <View style={[bubbleStyles.bubbleGlow, { backgroundColor: bubble.color + '10' }]} />
         <Text
-          style={[bubbleStyles.bubbleLabel, { color: bubble.color, fontSize: Math.max(8, Math.min(13, bubble.size * 0.14 - bubble.label.length * 0.3)) }]}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.5}
+          style={[bubbleStyles.bubbleLabel, { color: bubble.color }]}
+          numberOfLines={2}
         >
           {bubble.label}
         </Text>
