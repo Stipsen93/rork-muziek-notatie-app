@@ -635,7 +635,7 @@ export default function SongsScreen() {
           ) : (
             <BubbleView
               bubbles={songBubbles}
-              onBubblePress={(id) => router.push(`/song/${id}`)}
+              onBubblePress={(id) => router.push(`/song/${id}?fromBubblemap=true&folderId=${bubblemapFolder}`)}
               showBack
               onBack={() => setBubblemapFolder(null)}
               emptyText="No songs in this folder."

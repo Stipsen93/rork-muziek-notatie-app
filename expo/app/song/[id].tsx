@@ -10,7 +10,7 @@ import {
   Platform,
 } from 'react-native';
 import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
-import { ChevronDown, Check, X, Trash2, Pencil } from 'lucide-react-native';
+import { ChevronDown, Check, X, Trash2, Pencil, Circle } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import Colors from '@/constants/colors';
 import { INSTRUMENTS } from '@/constants/instruments';
@@ -27,9 +27,15 @@ const MONO_FONT = Platform.select({
 });
 
 export default function SongViewerScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, fromBubblemap, folderId } = useLocalSearchParams<{ id: string; fromBubblemap?: string; folderId?: string }>();
   const router = useRouter();
-  const { songs, deleteSong } = useSongs();
+  const { songs, folders, deleteSong } = useSongs();
+
+  const isFromBubblemap = fromBubblemap === 'true' && !!folderId;
+  const currentFolder = useMemo(() => {
+    if (!isFromBubblemap || !folderId) return null;
+    return folders.find((f) => f.id === folderId) ?? null;
+  }, [isFromBubblemap, folderId, folders]);
 
   const song = useMemo(() => songs.find((s) => s.id === id), [songs, id]);
 
@@ -221,25 +227,61 @@ export default function SongViewerScreen() {
       </ScrollView>
 
       <View style={styles.bottomBar}>
-        <TouchableOpacity
-          style={styles.deleteButton}
-          onPress={handleDelete}
-          activeOpacity={0.7}
-          testID="delete-song-btn"
-        >
-          <Trash2 color={Colors.error} size={18} />
-          <Text style={styles.deleteButtonText}>Delete</Text>
-        </TouchableOpacity>
+        {isFromBubblemap ? (
+          <>
+            <TouchableOpacity
+              style={styles.bubblemapButton}
+              onPress={() => {
+                router.back();
+                setTimeout(() => {
+                  router.replace('/(tabs)/(songs)');
+                }, 100);
+              }}
+              activeOpacity={0.7}
+              testID="bubblemap-home-btn"
+            >
+              <View style={styles.bubblemapIconGroup}>
+                <Circle color={Colors.primary} size={12} fill={Colors.primary + '40'} />
+                <Circle color={Colors.accent} size={10} fill={Colors.accent + '40'} style={{ marginLeft: -4, marginTop: -2 }} />
+                <Circle color="#3DD68C" size={11} fill={'#3DD68C40'} style={{ marginLeft: -3, marginTop: 2 }} />
+              </View>
+              <Text style={styles.bubblemapButtonText}>Bubblemap</Text>
+            </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.editButton}
-          onPress={handleEdit}
-          activeOpacity={0.7}
-          testID="edit-song-btn"
-        >
-          <Pencil color={Colors.white} size={18} />
-          <Text style={styles.editButtonText}>Edit</Text>
-        </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.folderNavButton}
+              onPress={() => router.back()}
+              activeOpacity={0.7}
+              testID="folder-nav-btn"
+            >
+              <Text style={styles.folderNavButtonText} numberOfLines={1}>
+                {currentFolder?.name ?? 'Folder'}
+              </Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <>
+            <TouchableOpacity
+              style={styles.deleteButton}
+              onPress={handleDelete}
+              activeOpacity={0.7}
+              testID="delete-song-btn"
+            >
+              <Trash2 color={Colors.error} size={18} />
+              <Text style={styles.deleteButtonText}>Delete</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.editButton}
+              onPress={handleEdit}
+              activeOpacity={0.7}
+              testID="edit-song-btn"
+            >
+              <Pencil color={Colors.white} size={18} />
+              <Text style={styles.editButtonText}>Edit</Text>
+            </TouchableOpacity>
+          </>
+        )}
       </View>
 
       <Modal
@@ -458,6 +500,45 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
   },
   editButtonText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.white,
+  },
+  bubblemapButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: Colors.card,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+  },
+  bubblemapIconGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: 28,
+    height: 18,
+  },
+  bubblemapButtonText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.text,
+  },
+  folderNavButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: Colors.primary,
+  },
+  folderNavButtonText: {
     fontSize: 15,
     fontWeight: '600' as const,
     color: Colors.white,
