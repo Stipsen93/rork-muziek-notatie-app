@@ -176,6 +176,53 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
     [songs, saveSongsMutation]
   );
 
+  const importSongs = useCallback(
+    (importedSongs: Song[]) => {
+      const now = Date.now();
+      const newSongs = importedSongs.map((song) => ({
+        ...song,
+        id: generateId(),
+        folderIds: [],
+        isPublic: false,
+        createdAt: now,
+        updatedAt: now,
+      }));
+      const updated = [...newSongs, ...songs];
+      setSongs(updated);
+      saveSongsMutation.mutate(updated);
+      return newSongs.map((s) => s.id);
+    },
+    [songs, saveSongsMutation]
+  );
+
+  const importFolderWithSongs = useCallback(
+    (folderName: string, folderSongs: Song[]) => {
+      const now = Date.now();
+      const newFolder: Folder = {
+        id: generateId(),
+        name: folderName,
+        isPublic: false,
+        createdAt: now,
+      };
+      const newSongs = folderSongs.map((song) => ({
+        ...song,
+        id: generateId(),
+        folderIds: [newFolder.id],
+        isPublic: false,
+        createdAt: now,
+        updatedAt: now,
+      }));
+      const updatedFolders = [newFolder, ...folders];
+      const updatedSongs = [...newSongs, ...songs];
+      setFolders(updatedFolders);
+      setSongs(updatedSongs);
+      saveFoldersMutation.mutate(updatedFolders);
+      saveSongsMutation.mutate(updatedSongs);
+      return newFolder.id;
+    },
+    [songs, folders, saveSongsMutation, saveFoldersMutation]
+  );
+
   const addFolder = useCallback(
     (name: string, isPublic: boolean) => {
       const folder: Folder = {
@@ -409,6 +456,8 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
     updateSong,
     deleteSong,
     importSong,
+    importSongs,
+    importFolderWithSongs,
     addFolder,
     updateFolder,
     deleteFolder,
@@ -418,7 +467,7 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
     syncWithSupabase,
   }), [
     songs, folders, profile, isLoading, isRefreshing,
-    addSong, updateSong, deleteSong, importSong,
+    addSong, updateSong, deleteSong, importSong, importSongs, importFolderWithSongs,
     addFolder, updateFolder, deleteFolder, updateProfile, getSongsInFolder, getUnfiledSongs,
     syncWithSupabase,
   ]);

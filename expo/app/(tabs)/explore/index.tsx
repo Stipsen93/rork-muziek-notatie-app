@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,108 +6,110 @@ import {
   FlatList,
   TextInput,
   TouchableOpacity,
-  Alert,
+  ActivityIndicator,
 } from 'react-native';
-import { Search, Download, User, Music } from 'lucide-react-native';
+import { Search, User, ChevronRight, Music } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import Colors from '@/constants/colors';
-import { MOCK_PUBLIC_SONGS, MOCK_USERS } from '@/mocks/explore';
-import { useSongs } from '@/hooks/useSongsContext';
+import { supabase } from '@/utils/supabase';
 import { getInstrument } from '@/constants/instruments';
-import { PublicSong } from '@/types/music';
+import { useAuth } from '@/hooks/useAuthContext';
+
+interface ExploreUser {
+  id: string;
+  username: string;
+  first_name: string;
+  last_name: string;
+  default_instrument?: string;
+  song_count?: number;
+}
 
 export default function ExploreScreen() {
-  const { importSong } = useSongs();
+  const router = useRouter();
+  const { user } = useAuth();
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<'songs' | 'users'>('songs');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const filteredSongs = useMemo(() => {
-    if (!search.trim()) return MOCK_PUBLIC_SONGS;
-    const q = search.toLowerCase();
-    return MOCK_PUBLIC_SONGS.filter(
-      (s) =>
-        s.title.toLowerCase().includes(q) ||
-        s.artist.toLowerCase().includes(q) ||
-        s.ownerName.toLowerCase().includes(q)
-    );
-  }, [search]);
+  const handleSearchChange = useCallback((text: string) => {
+    setSearch(text);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      setDebouncedSearch(text.trim());
+    }, 400);
+  }, []);
 
-  const filteredUsers = useMemo(() => {
-    if (!search.trim()) return MOCK_USERS;
-    const q = search.toLowerCase();
-    return MOCK_USERS.filter((u) => u.name.toLowerCase().includes(q));
-  }, [search]);
+  const usersQuery = useQuery({
+    queryKey: ['explore-users', debouncedSearch],
+    queryFn: async () => {
+      console.log('[Explore] Searching users:', debouncedSearch);
+      if (!debouncedSearch) {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('*')
+          .neq('id', user?.id ?? '')
+          .limit(30);
+        if (error) {
+          console.log('[Explore] Error:', error.message);
+          throw error;
+        }
+        const profiles = (data ?? []) as ExploreUser[];
+        const withCounts = await addSongCounts(profiles);
+        return withCounts;
+      }
 
-  const handleImport = useCallback(
-    (song: PublicSong) => {
-      Alert.alert(
-        'Import Song',
-        `Add "${song.title}" to your library?`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Import',
-            onPress: () => {
-              importSong(song);
-              Alert.alert('Done', 'Song added to your library!');
-            },
-          },
-        ]
-      );
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .neq('id', user?.id ?? '')
+        .ilike('username', `%${debouncedSearch}%`)
+        .limit(30);
+
+      if (error) {
+        console.log('[Explore] Search error:', error.message);
+        throw error;
+      }
+      const profiles = (data ?? []) as ExploreUser[];
+      const withCounts = await addSongCounts(profiles);
+      return withCounts;
     },
-    [importSong]
-  );
+    enabled: true,
+  });
 
-  const renderSong = useCallback(
-    ({ item }: { item: PublicSong }) => {
-      const instrument = getInstrument(item.sourceInstrument);
-      const chordCount = item.lines.reduce((acc, l) => acc + l.chords.length, 0);
-      return (
-        <View style={styles.songCard}>
-          <View style={styles.songIconContainer}>
-            <Music color={Colors.accent} size={20} />
-          </View>
-          <View style={styles.songContent}>
-            <Text style={styles.songTitle} numberOfLines={1}>{item.title}</Text>
-            <Text style={styles.songArtist} numberOfLines={1}>{item.artist}</Text>
-            <View style={styles.songMeta}>
-              <Text style={styles.songMetaText}>by {item.ownerName}</Text>
-              <View style={styles.dot} />
-              <Text style={styles.songMetaText}>{instrument.shortName}</Text>
-              <View style={styles.dot} />
-              <Text style={styles.songMetaText}>{chordCount} chords</Text>
-            </View>
-          </View>
-          <TouchableOpacity
-            style={styles.importButton}
-            onPress={() => handleImport(item)}
-            activeOpacity={0.7}
-          >
-            <Download color={Colors.accent} size={18} />
-          </TouchableOpacity>
-        </View>
-      );
-    },
-    [handleImport]
-  );
+  const handleUserPress = useCallback((userId: string, uname: string) => {
+    router.push({
+      pathname: '/explore-user/[id]',
+      params: { id: userId, username: uname },
+    });
+  }, [router]);
 
   const renderUser = useCallback(
-    ({ item }: { item: (typeof MOCK_USERS)[0] }) => {
-      const inst = getInstrument(item.instrument);
+    ({ item }: { item: ExploreUser }) => {
+      const instrument = item.default_instrument ? getInstrument(item.default_instrument) : null;
       return (
-        <View style={styles.userCard}>
+        <TouchableOpacity
+          style={styles.userCard}
+          onPress={() => handleUserPress(item.id, item.username)}
+          activeOpacity={0.7}
+          testID={`explore-user-${item.id}`}
+        >
           <View style={styles.userAvatar}>
             <User color={Colors.primary} size={22} />
           </View>
           <View style={styles.userContent}>
-            <Text style={styles.userName}>{item.name}</Text>
+            <Text style={styles.userName}>{item.username}</Text>
             <Text style={styles.userInfo}>
-              {inst.shortName} · {item.songCount} public songs
+              {item.first_name} {item.last_name}
+              {instrument ? ` · ${instrument.shortName}` : ''}
+              {item.song_count != null ? ` · ${item.song_count} songs` : ''}
             </Text>
           </View>
-        </View>
+          <ChevronRight color={Colors.textMuted} size={18} />
+        </TouchableOpacity>
       );
     },
-    []
+    [handleUserPress]
   );
 
   return (
@@ -116,61 +118,70 @@ export default function ExploreScreen() {
         <Search color={Colors.textMuted} size={18} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Search songs or musicians..."
+          placeholder="Zoek op gebruikersnaam..."
           placeholderTextColor={Colors.textMuted}
           value={search}
-          onChangeText={setSearch}
+          onChangeText={handleSearchChange}
+          autoCapitalize="none"
+          autoCorrect={false}
+          testID="explore-search-input"
         />
       </View>
 
-      <View style={styles.tabRow}>
-        <TouchableOpacity
-          style={[styles.tabButton, tab === 'songs' && styles.tabButtonActive]}
-          onPress={() => setTab('songs')}
-        >
-          <Text style={[styles.tabText, tab === 'songs' && styles.tabTextActive]}>
-            Songs
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tabButton, tab === 'users' && styles.tabButtonActive]}
-          onPress={() => setTab('users')}
-        >
-          <Text style={[styles.tabText, tab === 'users' && styles.tabTextActive]}>
-            Musicians
-          </Text>
-        </TouchableOpacity>
+      <View style={styles.sectionHeader}>
+        <Music color={Colors.accent} size={16} />
+        <Text style={styles.sectionTitle}>
+          {debouncedSearch ? 'Zoekresultaten' : 'Musicians'}
+        </Text>
       </View>
 
-      {tab === 'songs' ? (
-        <FlatList
-          data={filteredSongs}
-          renderItem={renderSong}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.list}
-          showsVerticalScrollIndicator={false}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyText}>No public songs found</Text>
-            </View>
-          }
-        />
+      {usersQuery.isLoading ? (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={Colors.primary} />
+        </View>
       ) : (
         <FlatList
-          data={filteredUsers}
+          data={usersQuery.data ?? []}
           renderItem={renderUser}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
-              <Text style={styles.emptyText}>No musicians found</Text>
+              <User color={Colors.textMuted} size={40} />
+              <Text style={styles.emptyText}>
+                {debouncedSearch
+                  ? 'Geen gebruikers gevonden'
+                  : 'Geen andere gebruikers beschikbaar'}
+              </Text>
             </View>
           }
         />
       )}
     </View>
   );
+}
+
+async function addSongCounts(profiles: ExploreUser[]): Promise<ExploreUser[]> {
+  if (profiles.length === 0) return profiles;
+  const ids = profiles.map((p) => p.id);
+  try {
+    const results = await Promise.all(
+      ids.map((id) =>
+        supabase
+          .from('songs')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', id)
+      )
+    );
+    return profiles.map((p, i) => ({
+      ...p,
+      song_count: results[i].count ?? 0,
+    }));
+  } catch {
+    console.log('[Explore] Error counting songs');
+    return profiles;
+  }
 }
 
 const styles = StyleSheet.create({
@@ -197,102 +208,30 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: Colors.text,
   },
-  tabRow: {
+  sectionHeader: {
     flexDirection: 'row',
-    marginHorizontal: 16,
-    marginBottom: 8,
+    alignItems: 'center',
+    marginHorizontal: 20,
+    marginTop: 8,
+    marginBottom: 12,
     gap: 8,
   },
-  tabButton: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: Colors.card,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  tabButtonActive: {
-    backgroundColor: Colors.accentMuted,
-    borderColor: Colors.accent,
-  },
-  tabText: {
+  sectionTitle: {
     fontSize: 14,
-    fontWeight: '500' as const,
-    color: Colors.textSecondary,
-  },
-  tabTextActive: {
-    color: Colors.accent,
     fontWeight: '600' as const,
+    color: Colors.textSecondary,
+    textTransform: 'uppercase' as const,
+    letterSpacing: 0.5,
   },
   list: {
-    paddingTop: 4,
     paddingBottom: 40,
-  },
-  songCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.card,
-    marginHorizontal: 16,
-    marginBottom: 10,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  songIconContainer: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: Colors.accentMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  songContent: {
-    flex: 1,
-  },
-  songTitle: {
-    fontSize: 16,
-    fontWeight: '600' as const,
-    color: Colors.text,
-    marginBottom: 2,
-  },
-  songArtist: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-    marginBottom: 4,
-  },
-  songMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  songMetaText: {
-    fontSize: 11,
-    color: Colors.textMuted,
-  },
-  dot: {
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-    backgroundColor: Colors.textMuted,
-    marginHorizontal: 5,
-  },
-  importButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: Colors.accentMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
   },
   userCard: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.card,
     marginHorizontal: 16,
-    marginBottom: 10,
+    marginBottom: 8,
     borderRadius: 14,
     padding: 14,
     borderWidth: 1,
@@ -320,9 +259,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Colors.textSecondary,
   },
+  loadingContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: 60,
+  },
   emptyContainer: {
     paddingTop: 60,
     alignItems: 'center',
+    gap: 12,
   },
   emptyText: {
     fontSize: 15,

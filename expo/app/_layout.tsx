@@ -61,6 +61,10 @@ function RootLayoutNav() {
         name="folder/[id]"
         options={{ title: "Folder" }}
       />
+      <Stack.Screen
+        name="explore-user/[id]"
+        options={{ title: "Gebruiker" }}
+      />
     </Stack>
   );
 }
