@@ -15,32 +15,52 @@ export interface ScanResult {
 export async function scanSheetMusic(base64Image: string, mimeType: string): Promise<ScanResult> {
   console.log('[Gemini] Sending image for analysis...');
 
-  const prompt = `You are a music sheet / chord sheet analyzer. Analyze this image of sheet music or a chord chart.
+  const prompt = `You are a music sheet / chord sheet analyzer. Analyze this image carefully.
+
+The image can be one of these formats:
+1. A chord chart with lyrics and chords above them
+2. A chord chart with only chords/notes, no lyrics
+3. A note sheet with ONLY note names written in rows/columns (like handwritten or printed lists of notes: D, C#, E, F#, GG, F#F#, etc.)
+
+For format 3 (note name sheets):
+- Notes are typically written in columns read from top to bottom, or rows read left to right
+- Each column or row represents a sequence/line of notes to be played
+- Notes can include sharps (#) and flats (b), e.g. C#, Db, F#
+- Double notes like "GG" mean two G notes, "F#F#" means two F# notes, "AAAA" means four A notes
+- Split double/multiple notes into individual notes: "GG" becomes two separate "G" entries, "F#F#" becomes two separate "F#" entries, "AAAA" becomes four separate "A" entries
+- Read the notes in the order they appear (top to bottom per column, left to right across columns)
+- Group notes into lines based on the visual rows/columns in the sheet
+- Look for a title (often marked as "Titel:" or at the top of the page)
+- Look for labels like "Octaaf" which indicate it's a note-based sheet
 
 Extract the following information and return it as JSON:
 1. The title of the song (if visible), otherwise return empty string
-2. For each line/measure, extract:
+2. For each line/measure/row, extract:
    - The lyrics text (if any). If there are no lyrics, return empty string for text.
-   - The chords/notes that appear above the lyrics, with their approximate character position in the text.
-     If there are no lyrics, still return the chords with charIndex spaced evenly (0, 3, 6, 9, etc.)
+   - The chords/notes with their charIndex positions.
+     If there are no lyrics, set text to "" and space charIndex values evenly (0, 4, 8, 12...)
 
 IMPORTANT RULES:
-- Chords should be standard notation: C, D, E, F, G, A, B with optional #, b, m suffixes
+- Notes/chords should be standard notation: C, D, E, F, G, A, B with optional #, b, m suffixes
+- Split combined notes: "GG" → two "G", "F#F#" → two "F#", "AAAA" → four "A", "F#F#F#" → three "F#"
 - charIndex is the character position in the lyrics text where the chord appears above
 - If no lyrics, set text to "" and space charIndex values evenly (0, 4, 8, 12...)
-- Group chords by their line/measure in the sheet music
+- Group notes by their visual line/row/column in the sheet music
+- Each visual row of notes should be one line entry
 - Return ONLY valid JSON, no markdown
 
 Return format:
 {
   "title": "Song Title",
-  "hasLyrics": true,
+  "hasLyrics": false,
   "lines": [
     {
-      "text": "lyrics text here",
+      "text": "",
       "chords": [
-        { "chord": "C", "charIndex": 0 },
-        { "chord": "G", "charIndex": 8 }
+        { "chord": "D", "charIndex": 0 },
+        { "chord": "C#", "charIndex": 4 },
+        { "chord": "G", "charIndex": 8 },
+        { "chord": "G", "charIndex": 12 }
       ]
     }
   ]
