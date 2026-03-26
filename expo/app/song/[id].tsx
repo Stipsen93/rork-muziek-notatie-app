@@ -1,0 +1,520 @@
+import React, { useState, useMemo, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Modal,
+  Alert,
+  Platform,
+} from 'react-native';
+import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
+import { ChevronDown, Check, X, Trash2, Pencil } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import Colors from '@/constants/colors';
+import { INSTRUMENTS } from '@/constants/instruments';
+import { getInstrument } from '@/constants/instruments';
+import { useSongs } from '@/hooks/useSongsContext';
+import { transposeChord } from '@/utils/transposition';
+
+const CHAR_WIDTH = 8.4;
+const MONO_FONT_SIZE = 14;
+const MONO_FONT = Platform.select({
+  ios: 'Menlo',
+  android: 'monospace',
+  default: 'monospace',
+});
+
+export default function SongViewerScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const { songs, deleteSong } = useSongs();
+
+  const song = useMemo(() => songs.find((s) => s.id === id), [songs, id]);
+
+  const [viewInstrument, setViewInstrument] = useState<string>(
+    song?.sourceInstrument ?? 'alto_sax'
+  );
+  const [showInstrumentModal, setShowInstrumentModal] = useState(false);
+
+  const viewInstrumentObj = getInstrument(viewInstrument);
+
+  const groupedInstruments = useMemo(
+    () =>
+      INSTRUMENTS.reduce<Record<string, typeof INSTRUMENTS>>((acc, inst) => {
+        if (!acc[inst.category]) acc[inst.category] = [];
+        acc[inst.category].push(inst);
+        return acc;
+      }, {}),
+    []
+  );
+
+  const transposedLines = useMemo(() => {
+    if (!song) return [];
+    return song.lines.map((line) => {
+      const rawChords = line.chords
+        .map((c) => ({
+          ...c,
+          chord: transposeChord(c.chord, song.sourceInstrument, viewInstrument),
+        }))
+        .sort((a, b) => a.charIndex - b.charIndex);
+
+      const resolvedPositions: number[] = [];
+      for (let i = 0; i < rawChords.length; i++) {
+        const chord = rawChords[i];
+        let pos = chord.charIndex * CHAR_WIDTH;
+
+        if (resolvedPositions.length > 0) {
+          const prevIdx = resolvedPositions.length - 1;
+          const prevEnd = resolvedPositions[prevIdx] + rawChords[prevIdx].chord.length * CHAR_WIDTH + 6;
+          if (pos < prevEnd) {
+            pos = prevEnd;
+          }
+        }
+
+        resolvedPositions.push(pos);
+      }
+
+      return {
+        ...line,
+        chords: rawChords.map((c, i) => ({ ...c, resolvedLeft: resolvedPositions[i] })),
+      };
+    });
+  }, [song, viewInstrument]);
+
+  const handleDelete = useCallback(() => {
+    if (!song) return;
+
+    const doDelete = () => {
+      deleteSong(song.id);
+      if (Platform.OS !== 'web') {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+      router.back();
+    };
+
+    if (Platform.OS === 'web') {
+      if (confirm('Are you sure you want to delete this song?')) {
+        doDelete();
+      }
+    } else {
+      Alert.alert(
+        'Delete Song',
+        `Are you sure you want to delete "${song.title}"?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Delete', style: 'destructive', onPress: doDelete },
+        ]
+      );
+    }
+  }, [song, deleteSong, router]);
+
+  const handleEdit = useCallback(() => {
+    if (!song) return;
+    router.push(`/add-song?editId=${song.id}`);
+  }, [song, router]);
+
+  const handleInstrumentSelect = useCallback((key: string) => {
+    setViewInstrument(key);
+    setShowInstrumentModal(false);
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    console.log('[SongViewer] Instrument changed to:', key);
+  }, []);
+
+  if (!song) {
+    return (
+      <View style={styles.emptyContainer}>
+        <Stack.Screen options={{ title: 'Song' }} />
+        <Text style={styles.emptyText}>Song not found</Text>
+        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
+          <Text style={styles.backButtonText}>Go Back</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const sourceInst = getInstrument(song.sourceInstrument);
+  const isTransposed = viewInstrument !== song.sourceInstrument;
+
+  return (
+    <View style={styles.container}>
+      <Stack.Screen
+        options={{
+          title: song.title,
+          headerBackTitle: 'Back',
+        }}
+      />
+
+      <View style={styles.instrumentBar}>
+        <Text style={styles.instrumentLabel}>Viewing as</Text>
+        <TouchableOpacity
+          style={styles.instrumentDropdown}
+          onPress={() => setShowInstrumentModal(true)}
+          activeOpacity={0.7}
+          testID="instrument-selector"
+        >
+          <Text style={styles.instrumentDropdownText}>{viewInstrumentObj.name}</Text>
+          <ChevronDown color={Colors.primary} size={18} />
+        </TouchableOpacity>
+      </View>
+
+      {isTransposed && (
+        <View style={styles.transposeNotice}>
+          <Text style={styles.transposeText}>
+            Transposed from {sourceInst.shortName} to {viewInstrumentObj.shortName}
+          </Text>
+        </View>
+      )}
+
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {transposedLines.map((line) => (
+          <View key={line.id} style={styles.lineBlock}>
+            {line.chords.length > 0 && (
+              <View style={styles.chordLine}>
+                {line.chords.map((chord) => (
+                  <Text
+                    key={chord.id}
+                    style={[
+                      styles.chordText,
+                      { left: (chord as { resolvedLeft?: number }).resolvedLeft ?? chord.charIndex * CHAR_WIDTH },
+                    ]}
+                  >
+                    {chord.chord}
+                  </Text>
+                ))}
+              </View>
+            )}
+            {line.text ? (
+              <Text style={styles.lyricText}>{line.text}</Text>
+            ) : line.chords.length > 0 ? (
+              <View style={styles.emptyLineSpacing} />
+            ) : null}
+          </View>
+        ))}
+
+        {transposedLines.length === 0 && (
+          <View style={styles.noContent}>
+            <Text style={styles.noContentText}>No content yet</Text>
+          </View>
+        )}
+      </ScrollView>
+
+      <View style={styles.bottomBar}>
+        <TouchableOpacity
+          style={styles.deleteButton}
+          onPress={handleDelete}
+          activeOpacity={0.7}
+          testID="delete-song-btn"
+        >
+          <Trash2 color={Colors.error} size={18} />
+          <Text style={styles.deleteButtonText}>Delete</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.editButton}
+          onPress={handleEdit}
+          activeOpacity={0.7}
+          testID="edit-song-btn"
+        >
+          <Pencil color={Colors.white} size={18} />
+          <Text style={styles.editButtonText}>Edit</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Modal
+        visible={showInstrumentModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setShowInstrumentModal(false)}
+      >
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>View as Instrument</Text>
+            <TouchableOpacity
+              onPress={() => setShowInstrumentModal(false)}
+              hitSlop={8}
+            >
+              <X color={Colors.textSecondary} size={22} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+            {Object.entries(groupedInstruments).map(([category, instruments]) => (
+              <View key={category} style={styles.instrumentCategory}>
+                <Text style={styles.categoryLabel}>{category}</Text>
+                {instruments.map((inst) => {
+                  const isSelected = viewInstrument === inst.key;
+                  const isSource = song.sourceInstrument === inst.key;
+                  return (
+                    <TouchableOpacity
+                      key={inst.key}
+                      style={[
+                        styles.instrumentOption,
+                        isSelected && styles.instrumentOptionSelected,
+                      ]}
+                      onPress={() => handleInstrumentSelect(inst.key)}
+                      activeOpacity={0.7}
+                    >
+                      <View style={styles.instrumentOptionContent}>
+                        <Text
+                          style={[
+                            styles.instrumentOptionText,
+                            isSelected && styles.instrumentOptionTextSelected,
+                          ]}
+                        >
+                          {inst.name}
+                        </Text>
+                        {isSource && (
+                          <View style={styles.originalBadge}>
+                            <Text style={styles.originalBadgeText}>Original</Text>
+                          </View>
+                        )}
+                      </View>
+                      {isSelected && <Check color={Colors.primary} size={20} />}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            ))}
+            <View style={{ height: 40 }} />
+          </ScrollView>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  emptyContainer: {
+    flex: 1,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 40,
+  },
+  emptyText: {
+    fontSize: 17,
+    color: Colors.textSecondary,
+    marginBottom: 16,
+  },
+  backButton: {
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  backButtonText: {
+    fontSize: 15,
+    color: Colors.primary,
+    fontWeight: '600' as const,
+  },
+  instrumentBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: Colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+    gap: 10,
+  },
+  instrumentLabel: {
+    fontSize: 13,
+    color: Colors.textMuted,
+    fontWeight: '500' as const,
+  },
+  instrumentDropdown: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.card,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  instrumentDropdownText: {
+    fontSize: 15,
+    color: Colors.text,
+    fontWeight: '600' as const,
+  },
+  transposeNotice: {
+    backgroundColor: Colors.primaryMuted,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(224, 145, 69, 0.15)',
+  },
+  transposeText: {
+    fontSize: 12,
+    color: Colors.primary,
+    fontWeight: '500' as const,
+    textAlign: 'center',
+  },
+  scrollView: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 100,
+  },
+  lineBlock: {
+    marginBottom: 4,
+  },
+  chordLine: {
+    height: 24,
+    position: 'relative',
+  },
+  chordText: {
+    position: 'absolute',
+    top: 0,
+    fontSize: MONO_FONT_SIZE,
+    fontFamily: MONO_FONT,
+    color: Colors.chord,
+    fontWeight: '700' as const,
+  },
+  lyricText: {
+    fontSize: MONO_FONT_SIZE,
+    fontFamily: MONO_FONT,
+    color: Colors.text,
+    lineHeight: 22,
+  },
+  emptyLineSpacing: {
+    height: 8,
+  },
+  noContent: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: 60,
+  },
+  noContentText: {
+    fontSize: 15,
+    color: Colors.textMuted,
+  },
+  bottomBar: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    paddingBottom: Platform.OS === 'ios' ? 28 : 16,
+    backgroundColor: Colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    gap: 12,
+  },
+  deleteButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: Colors.errorMuted,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 92, 92, 0.2)',
+  },
+  deleteButtonText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.error,
+  },
+  editButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: Colors.primary,
+  },
+  editButtonText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.white,
+  },
+  modalContainer: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+    backgroundColor: Colors.surface,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700' as const,
+    color: Colors.text,
+  },
+  modalScroll: {
+    flex: 1,
+  },
+  instrumentCategory: {
+    paddingTop: 20,
+  },
+  categoryLabel: {
+    fontSize: 12,
+    fontWeight: '600' as const,
+    color: Colors.textMuted,
+    textTransform: 'uppercase' as const,
+    letterSpacing: 0.8,
+    paddingHorizontal: 20,
+    marginBottom: 6,
+  },
+  instrumentOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+  },
+  instrumentOptionSelected: {
+    backgroundColor: Colors.primaryMuted,
+  },
+  instrumentOptionContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  instrumentOptionText: {
+    fontSize: 16,
+    color: Colors.text,
+  },
+  instrumentOptionTextSelected: {
+    color: Colors.primary,
+    fontWeight: '600' as const,
+  },
+  originalBadge: {
+    backgroundColor: Colors.accentMuted,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  originalBadgeText: {
+    fontSize: 11,
+    fontWeight: '600' as const,
+    color: Colors.accent,
+  },
+});

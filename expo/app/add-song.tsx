@@ -1,0 +1,1843 @@
+import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  Animated,
+  Modal,
+  Platform,
+  PanResponder,
+  GestureResponderEvent,
+  PanResponderGestureState,
+  LayoutChangeEvent,
+  KeyboardAvoidingView,
+} from 'react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Stack } from 'expo-router';
+import {
+  ChevronDown,
+  Music2,
+  FileText,
+  Type,
+  Check,
+  X,
+  Plus,
+  GripHorizontal,
+  ScanLine,
+  Camera,
+  Image as ImageIcon,
+} from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import * as ImagePicker from 'expo-image-picker';
+import { ActivityIndicator, Alert } from 'react-native';
+import Colors from '@/constants/colors';
+import { INSTRUMENTS } from '@/constants/instruments';
+import { useSongs } from '@/hooks/useSongsContext';
+import { generateId } from '@/utils/helpers';
+import { Song } from '@/types/music';
+import { scanSheetMusic, ScanResult } from '@/utils/gemini';
+
+const BASE_NOTES = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+
+const EXTENDED_NOTES: Record<string, string[]> = {
+  C: ['C', 'C#', 'Cb', 'Cm'],
+  D: ['D', 'D#', 'Db', 'Dm'],
+  E: ['E', 'E#', 'Eb', 'Em'],
+  F: ['F', 'F#', 'Fb', 'Fm'],
+  G: ['G', 'G#', 'Gb', 'Gm'],
+  A: ['A', 'A#', 'Ab', 'Am'],
+  B: ['B', 'B#', 'Bb', 'Bm'],
+};
+
+const CHROMATIC_SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const CHROMATIC_FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+const MAJOR_INTERVALS = [0, 2, 4, 5, 7, 9, 11];
+const MINOR_INTERVALS = [0, 2, 3, 5, 7, 8, 10];
+const SHARP_ROOTS = new Set(['C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#']);
+
+const BAR_BEATS = ['1', '2', '3', '4'];
+const MIN_DRAG_PX = 3;
+const MAX_CHORDS_PER_LINE = 12;
+
+function getScaleNotes(selectedKey: string | null): string[] {
+  if (!selectedKey) return CHROMATIC_SHARPS;
+
+  const isMinor = selectedKey.endsWith('m') && selectedKey.length > 1;
+  const root = isMinor ? selectedKey.slice(0, -1) : selectedKey;
+  const intervals = isMinor ? MINOR_INTERVALS : MAJOR_INTERVALS;
+
+  const useFlats = !SHARP_ROOTS.has(root) || root.includes('b');
+  const chromatic = useFlats ? CHROMATIC_FLATS : CHROMATIC_SHARPS;
+
+  let rootIndex = chromatic.indexOf(root);
+  if (rootIndex === -1) {
+    const alt = useFlats ? CHROMATIC_SHARPS : CHROMATIC_FLATS;
+    rootIndex = alt.indexOf(root);
+    if (rootIndex === -1) return chromatic;
+    return intervals.map((i) => alt[(rootIndex + i) % 12]);
+  }
+
+  return intervals.map((i) => chromatic[(rootIndex + i) % 12]);
+}
+
+type LyricsMode = 'with' | 'without';
+
+interface EditorChord {
+  id: string;
+  chord: string;
+  position: number;
+}
+
+interface EditorLine {
+  id: string;
+  text: string;
+  words: string[];
+  chords: EditorChord[];
+}
+
+interface DraggableChordProps {
+  chord: EditorChord;
+  lineWidth: number;
+  onMove: (chordId: string, newPosition: number) => void;
+  onDelete: (chordId: string) => void;
+  onSelect: (chordId: string) => void;
+  isSelected: boolean;
+  dense: boolean;
+}
+
+function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isSelected, dense }: DraggableChordProps) {
+  const translateX = useRef(new Animated.Value(0)).current;
+  const chordRef = useRef(chord);
+  chordRef.current = chord;
+  const lineWidthRef = useRef(lineWidth);
+  lineWidthRef.current = lineWidth;
+  const isSelectedRef = useRef(isSelected);
+  isSelectedRef.current = isSelected;
+  const onMoveRef = useRef(onMove);
+  onMoveRef.current = onMove;
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  const isDragging = useRef(false);
+
+  useEffect(() => {
+    translateX.setValue(0);
+  }, [chord.position, translateX]);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        isDragging.current = false;
+      },
+      onPanResponderMove: (_: GestureResponderEvent, gs: PanResponderGestureState) => {
+        if (!isSelectedRef.current) return;
+        if (Math.abs(gs.dx) > MIN_DRAG_PX) {
+          isDragging.current = true;
+        }
+        if (isDragging.current) {
+          translateX.setValue(gs.dx);
+        }
+      },
+      onPanResponderRelease: (_: GestureResponderEvent, gs: PanResponderGestureState) => {
+        if (!isSelectedRef.current || !isDragging.current) {
+          onSelectRef.current(chordRef.current.id);
+          if (Platform.OS !== 'web') {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          }
+          return;
+        }
+        const w = lineWidthRef.current;
+        if (w > 0) {
+          const newPos = Math.max(0, Math.min(0.95, chordRef.current.position + gs.dx / w));
+          const newLeft = newPos * w;
+          const oldLeft = chordRef.current.position * w;
+          translateX.setValue(newLeft - oldLeft);
+          onMoveRef.current(chordRef.current.id, newPos);
+          if (Platform.OS !== 'web') {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          }
+        } else {
+          translateX.setValue(0);
+        }
+      },
+    })
+  ).current;
+
+  const leftPos = chord.position * lineWidth;
+
+  return (
+    <Animated.View
+      {...panResponder.panHandlers}
+      style={[
+        styles.chordBadgeAbsolute,
+        dense && styles.chordBadgeDense,
+        isSelected && styles.chordBadgeSelected,
+        {
+          left: leftPos,
+          transform: [{ translateX }],
+        },
+      ]}
+    >
+      {isSelected && (
+        <GripHorizontal size={dense ? 8 : 10} color="rgba(255,255,255,0.4)" style={{ marginRight: 1 }} />
+      )}
+      <Text style={[styles.chordBadgeText, dense && styles.chordBadgeTextDense]}>{chord.chord}</Text>
+      {isSelected && (
+        <TouchableOpacity
+          onPress={() => onDelete(chord.id)}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          style={[styles.chordDeleteBtn, dense && styles.chordDeleteBtnDense]}
+        >
+          <X size={dense ? 8 : 10} color="rgba(255,255,255,0.7)" />
+        </TouchableOpacity>
+      )}
+    </Animated.View>
+  );
+}
+
+function songToEditorLines(song: Song): EditorLine[] {
+  return song.lines.map((line) => {
+    const words = line.text ? line.text.split(/\s+/).filter(Boolean) : ['1', '2', '3', '4'];
+    const virtualText = line.text || words.join(' ');
+    const totalLen = virtualText.length;
+
+    const chords: EditorChord[] = line.chords.map((c) => ({
+      id: c.id,
+      chord: c.chord,
+      position: totalLen > 0 ? Math.min(1, Math.max(0, c.charIndex / totalLen)) : 0,
+    }));
+
+    return { id: line.id, text: line.text, words, chords };
+  });
+}
+
+export default function AddSongScreen() {
+  const router = useRouter();
+  const { editId, folderId: paramFolderId } = useLocalSearchParams<{ editId?: string; folderId?: string }>();
+  const { addSong, updateSong, songs, folders } = useSongs();
+
+  const editingSong = useMemo(() => {
+    if (!editId) return null;
+    return songs.find((s) => s.id === editId) ?? null;
+  }, [editId, songs]);
+
+  const [title, setTitle] = useState('');
+  const [selectedInstrument, setSelectedInstrument] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [expandedNote, setExpandedNote] = useState<string | null>(null);
+  const [lyricsMode, setLyricsMode] = useState<LyricsMode>('with');
+  const [showInstrumentModal, setShowInstrumentModal] = useState(false);
+  const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>(paramFolderId ? [paramFolderId] : []);
+  const [showFolderModal, setShowFolderModal] = useState(false);
+
+  const [lyricsLines, setLyricsLines] = useState<EditorLine[]>([]);
+  const [chordOnlyLines, setChordOnlyLines] = useState<EditorLine[]>([]);
+  const [currentInput, setCurrentInput] = useState('');
+  const [chordPicker, setChordPicker] = useState<{ lineId: string } | null>(null);
+  const [initialized, setInitialized] = useState(false);
+  const [selectedChordId, setSelectedChordId] = useState<string | null>(null);
+
+  const [isScanning, setIsScanning] = useState(false);
+  const [showScanModal, setShowScanModal] = useState(false);
+
+  const inputRef = useRef<TextInput>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  const expandAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (editingSong && !initialized) {
+      setTitle(editingSong.title);
+      setSelectedInstrument(editingSong.sourceInstrument);
+      setSelectedFolderIds(editingSong.folderIds ?? []);
+      const editorLines = songToEditorLines(editingSong);
+      const hasLyrics = editingSong.lines.some((l) => l.text.trim().length > 0);
+      if (hasLyrics) {
+        setLyricsMode('with');
+        setLyricsLines(editorLines);
+      } else {
+        setLyricsMode('without');
+        setChordOnlyLines(editorLines);
+      }
+      setInitialized(true);
+      console.log('[AddSong] Loaded song for editing:', editingSong.id);
+    }
+  }, [editingSong, initialized]);
+
+  const selectedInstrumentObj = INSTRUMENTS.find((i) => i.key === selectedInstrument);
+
+  const groupedInstruments = INSTRUMENTS.reduce<Record<string, typeof INSTRUMENTS>>(
+    (acc, inst) => {
+      if (!acc[inst.category]) acc[inst.category] = [];
+      acc[inst.category].push(inst);
+      return acc;
+    },
+    {}
+  );
+
+  const scaleNotes = useMemo(() => getScaleNotes(selectedKey), [selectedKey]);
+
+  const setActiveLines = lyricsMode === 'with' ? setLyricsLines : setChordOnlyLines;
+
+  const clearSelection = useCallback(() => {
+    setSelectedChordId(null);
+  }, []);
+
+  const commitLine = useCallback((text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const words = trimmed.split(/\s+/);
+    const line: EditorLine = {
+      id: generateId(),
+      text: trimmed,
+      words,
+      chords: [],
+    };
+    setLyricsLines((prev) => [...prev, line]);
+    console.log('[AddSong] Committed line:', trimmed, 'words:', words.length);
+  }, []);
+
+  const handleInputSubmit = useCallback(() => {
+    if (currentInput.trim()) {
+      commitLine(currentInput);
+      setCurrentInput('');
+    }
+  }, [currentInput, commitLine]);
+
+  const handleInputChange = useCallback(
+    (text: string) => {
+      if (text.includes('\n')) {
+        const parts = text.split('\n');
+        for (let i = 0; i < parts.length - 1; i++) {
+          if (parts[i].trim()) {
+            commitLine(parts[i]);
+          }
+        }
+        setCurrentInput(parts[parts.length - 1]);
+      } else {
+        setCurrentInput(text);
+      }
+    },
+    [commitLine]
+  );
+
+  const addBar = useCallback(() => {
+    const line: EditorLine = {
+      id: generateId(),
+      text: '',
+      words: [...BAR_BEATS],
+      chords: [],
+    };
+    setChordOnlyLines((prev) => [...prev, line]);
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    console.log('[AddSong] Added bar');
+  }, []);
+
+  const handleAddChordTap = useCallback(
+    (lineId: string) => {
+      clearSelection();
+      if (Platform.OS !== 'web') {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      }
+      setChordPicker({ lineId });
+      console.log('[AddSong] Open chord picker for line:', lineId);
+    },
+    [clearSelection]
+  );
+
+  const handleChordSelect = useCallback(
+    (note: string) => {
+      if (!chordPicker) return;
+      if (Platform.OS !== 'web') {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      }
+      setActiveLines((prev) =>
+        prev.map((line) => {
+          if (line.id !== chordPicker.lineId) return line;
+          if (line.chords.length >= MAX_CHORDS_PER_LINE) return line;
+
+          const CHORD_SPACING = 0.08;
+          let bestPos = 0;
+
+          if (line.chords.length === 0) {
+            bestPos = 0;
+          } else {
+            const lastChord = line.chords[line.chords.length - 1];
+            bestPos = lastChord.position + CHORD_SPACING;
+            if (bestPos > 0.95) {
+              bestPos = 0.95;
+            }
+          }
+
+          bestPos = Math.min(0.95, Math.max(0, bestPos));
+
+          return {
+            ...line,
+            chords: [
+              ...line.chords,
+              { id: generateId(), chord: note, position: bestPos },
+            ],
+          };
+        })
+      );
+      setChordPicker(null);
+      console.log('[AddSong] Selected chord:', note);
+    },
+    [chordPicker, setActiveLines]
+  );
+
+  const handleChordMove = useCallback(
+    (lineId: string, chordId: string, newPosition: number) => {
+      setActiveLines((prev) =>
+        prev.map((line) => {
+          if (line.id !== lineId) return line;
+          return {
+            ...line,
+            chords: line.chords.map((c) =>
+              c.id === chordId ? { ...c, position: newPosition } : c
+            ),
+          };
+        })
+      );
+    },
+    [setActiveLines]
+  );
+
+  const handleChordDelete = useCallback((lineId: string, chordId: string) => {
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    setSelectedChordId(null);
+    setActiveLines((prev) =>
+      prev.map((line) => {
+        if (line.id !== lineId) return line;
+        return {
+          ...line,
+          chords: line.chords.filter((c) => c.id !== chordId),
+        };
+      })
+    );
+    console.log('[AddSong] Deleted chord:', chordId);
+  }, [setActiveLines]);
+
+  const handleDeleteLine = useCallback((lineId: string) => {
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    clearSelection();
+    setActiveLines((prev) => prev.filter((l) => l.id !== lineId));
+  }, [setActiveLines, clearSelection]);
+
+  const handleNoteTap = useCallback(
+    (note: string) => {
+      clearSelection();
+      if (expandedNote === note) {
+        Animated.timing(expandAnim, {
+          toValue: 0,
+          duration: 200,
+          useNativeDriver: false,
+        }).start(() => setExpandedNote(null));
+      } else {
+        setSelectedKey(note);
+        if (expandedNote) {
+          setExpandedNote(null);
+        }
+        if (Platform.OS !== 'web') {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        }
+      }
+    },
+    [expandedNote, expandAnim, clearSelection]
+  );
+
+  const handleNoteLongPress = useCallback(
+    (note: string) => {
+      if (Platform.OS !== 'web') {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      }
+      if (expandedNote === note) {
+        Animated.timing(expandAnim, {
+          toValue: 0,
+          duration: 200,
+          useNativeDriver: false,
+        }).start(() => setExpandedNote(null));
+      } else {
+        setExpandedNote(note);
+        expandAnim.setValue(0);
+        Animated.spring(expandAnim, {
+          toValue: 1,
+          friction: 8,
+          tension: 80,
+          useNativeDriver: false,
+        }).start();
+      }
+    },
+    [expandedNote, expandAnim]
+  );
+
+  const handleExtendedSelect = useCallback(
+    (note: string) => {
+      setSelectedKey(note);
+      if (Platform.OS !== 'web') {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      }
+      Animated.timing(expandAnim, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: false,
+      }).start(() => setExpandedNote(null));
+    },
+    [expandAnim]
+  );
+
+  const applyScanResult = useCallback((result: ScanResult) => {
+    if (result.title && !title.trim()) {
+      setTitle(result.title);
+    }
+
+    const editorLines: EditorLine[] = result.lines.map((line) => {
+      const text = line.text || '';
+      const words = text ? text.split(/\s+/).filter(Boolean) : ['1', '2', '3', '4'];
+      const totalLen = text.length || (words.join(' ')).length;
+
+      const chords: EditorChord[] = line.chords.map((c) => ({
+        id: generateId(),
+        chord: c.chord,
+        position: totalLen > 0 ? Math.min(0.95, Math.max(0, c.charIndex / totalLen)) : 0,
+      }));
+
+      return {
+        id: generateId(),
+        text,
+        words,
+        chords,
+      };
+    });
+
+    if (result.hasLyrics) {
+      setLyricsMode('with');
+      setLyricsLines((prev) => [...prev, ...editorLines]);
+    } else {
+      setLyricsMode('without');
+      setChordOnlyLines((prev) => [...prev, ...editorLines]);
+    }
+
+    console.log('[AddSong] Applied scan result:', editorLines.length, 'lines');
+  }, [title]);
+
+  const handleScanFromCamera = useCallback(async () => {
+    setShowScanModal(false);
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Permission needed', 'Camera permission is required to scan sheet music.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        base64: true,
+        quality: 0.8,
+        mediaTypes: ['images'],
+      });
+      if (result.canceled || !result.assets?.[0]?.base64) return;
+
+      setIsScanning(true);
+      const asset = result.assets[0];
+      const mimeType = asset.mimeType ?? 'image/jpeg';
+      const scanResult = await scanSheetMusic(asset.base64 ?? '', mimeType);
+      applyScanResult(scanResult);
+      if (Platform.OS !== 'web') {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+    } catch (error) {
+      console.error('[AddSong] Scan camera error:', error);
+      Alert.alert('Scan failed', 'Could not analyze the image. Please try again with a clearer photo.');
+    } finally {
+      setIsScanning(false);
+    }
+  }, [applyScanResult]);
+
+  const handleScanFromGallery = useCallback(async () => {
+    setShowScanModal(false);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        base64: true,
+        quality: 0.8,
+        mediaTypes: ['images'],
+      });
+      if (result.canceled || !result.assets?.[0]?.base64) return;
+
+      setIsScanning(true);
+      const asset = result.assets[0];
+      const mimeType = asset.mimeType ?? 'image/jpeg';
+      const scanResult = await scanSheetMusic(asset.base64 ?? '', mimeType);
+      applyScanResult(scanResult);
+      if (Platform.OS !== 'web') {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+    } catch (error) {
+      console.error('[AddSong] Scan gallery error:', error);
+      Alert.alert('Scan failed', 'Could not analyze the image. Please try again with a clearer photo.');
+    } finally {
+      setIsScanning(false);
+    }
+  }, [applyScanResult]);
+
+  const canSave = title.trim().length > 0 && selectedInstrument !== null;
+
+  const handleSave = useCallback(() => {
+    if (!canSave || !selectedInstrument) return;
+
+    let lines: { id: string; text: string; chords: { id: string; chord: string; charIndex: number }[] }[];
+
+    const sourceLines = lyricsMode === 'with' ? lyricsLines : chordOnlyLines;
+
+    if (sourceLines.length > 0) {
+      lines = sourceLines.map((el) => {
+        const virtualText = lyricsMode === 'with' ? el.text : el.words.join(' ');
+        const totalLen = virtualText.length;
+        const chords = el.chords.map((c) => ({
+          id: c.id,
+          chord: c.chord,
+          charIndex: Math.max(0, Math.round(c.position * totalLen)),
+        }));
+        return { id: el.id, text: lyricsMode === 'with' ? el.text : '', chords };
+      });
+    } else {
+      lines = [{ id: generateId(), text: '', chords: [] }];
+    }
+
+    if (editingSong) {
+      updateSong(editingSong.id, {
+        title: title.trim(),
+        sourceInstrument: selectedInstrument,
+        folderIds: selectedFolderIds,
+        lines,
+      });
+      console.log('[AddSong] Updated song:', editingSong.id);
+    } else {
+      addSong(title.trim(), '', selectedInstrument, lines, selectedFolderIds);
+      console.log('[AddSong] Created new song');
+    }
+    if (Platform.OS !== 'web') {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
+    router.back();
+  }, [canSave, selectedInstrument, selectedFolderIds, lyricsMode, lyricsLines, chordOnlyLines, title, addSong, updateSong, editingSong, router]);
+
+  const instrumentSections = Object.entries(groupedInstruments);
+
+  const lineWidths = useRef<Record<string, number>>({}).current;
+
+  const handleLineLayout = useCallback((lineId: string, event: LayoutChangeEvent) => {
+    lineWidths[lineId] = event.nativeEvent.layout.width;
+  }, [lineWidths]);
+
+  const renderEditorLine = useCallback(
+    (line: EditorLine, isChordOnly: boolean) => {
+      const isDense = line.chords.length >= 5;
+      const hasChords = line.chords.length > 0;
+      const canAddMore = line.chords.length < MAX_CHORDS_PER_LINE;
+
+      return (
+        <View key={line.id} style={styles.editorLineBox}>
+          <View style={styles.lineTopRow}>
+            <TouchableOpacity
+              style={styles.lineDeleteBtn}
+              onPress={() => handleDeleteLine(line.id)}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            >
+              <X size={12} color={Colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.lineContentRow}>
+            <View
+              style={styles.wordsArea}
+              onLayout={(e) => handleLineLayout(line.id, e)}
+            >
+              {hasChords && (
+                <View style={[styles.chordsOverlay, isDense && styles.chordsOverlayDense]}>
+                  {line.chords.map((chord) => (
+                    <DraggableChordBadge
+                      key={chord.id}
+                      chord={chord}
+                      lineWidth={lineWidths[line.id] ?? 300}
+                      onMove={(chordId, newPos) =>
+                        handleChordMove(line.id, chordId, newPos)
+                      }
+                      onDelete={(chordId) => handleChordDelete(line.id, chordId)}
+                      onSelect={setSelectedChordId}
+                      isSelected={selectedChordId === chord.id}
+                      dense={isDense}
+                    />
+                  ))}
+                </View>
+              )}
+              <TouchableOpacity
+                activeOpacity={1}
+                onPress={clearSelection}
+                style={[styles.wordsRow, isChordOnly && styles.wordsRowEven]}
+              >
+                {line.words.map((word, wIdx) => (
+                  <View
+                    key={`${line.id}-w-${wIdx}`}
+                    style={[styles.wordColumn, isChordOnly && styles.beatColumn]}
+                  >
+                    <Text
+                      style={[
+                        styles.wordText,
+                        isChordOnly && styles.beatMarkerText,
+                        isDense && styles.wordTextDense,
+                      ]}
+                    >
+                      {isChordOnly ? '·' : word}
+                    </Text>
+                  </View>
+                ))}
+              </TouchableOpacity>
+            </View>
+            {canAddMore && (
+              <TouchableOpacity
+                style={styles.lineAddChordBtn}
+                onPress={() => handleAddChordTap(line.id)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Plus size={16} color={Colors.primary} />
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      );
+    },
+    [handleAddChordTap, handleChordMove, handleChordDelete, handleDeleteLine, handleLineLayout, lineWidths, selectedChordId, clearSelection]
+  );
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+    >
+      <Stack.Screen
+        options={{
+          title: editingSong ? 'Edit Song' : 'New Song',
+          headerLeft: () => (
+            <TouchableOpacity onPress={() => router.back()} hitSlop={8}>
+              <X color={Colors.textSecondary} size={22} />
+            </TouchableOpacity>
+          ),
+          headerRight: () => (
+            <TouchableOpacity onPress={handleSave} disabled={!canSave} hitSlop={8}>
+              <Text style={[styles.saveButton, !canSave && styles.saveButtonDisabled]}>
+                {editingSong ? 'Update' : 'Save'}
+              </Text>
+            </TouchableOpacity>
+          ),
+        }}
+      />
+
+      <ScrollView
+        ref={scrollRef}
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        onScrollBeginDrag={clearSelection}
+        automaticallyAdjustKeyboardInsets
+      >
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Song Title</Text>
+          <View style={styles.inputContainer}>
+            <Music2 color={Colors.textMuted} size={18} />
+            <TextInput
+              style={styles.textInput}
+              placeholder="Enter song name..."
+              placeholderTextColor={Colors.textMuted}
+              value={title}
+              onChangeText={setTitle}
+              onFocus={clearSelection}
+              autoFocus
+              testID="song-title-input"
+            />
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Folder</Text>
+          <TouchableOpacity
+            style={styles.dropdown}
+            onPress={() => { clearSelection(); setShowFolderModal(true); }}
+            activeOpacity={0.7}
+            testID="folder-dropdown"
+          >
+            <Text
+              style={[
+                styles.dropdownText,
+                selectedFolderIds.length === 0 && styles.dropdownPlaceholder,
+              ]}
+            >
+              {selectedFolderIds.length > 0
+                ? folders.filter((f) => selectedFolderIds.includes(f.id)).map((f) => f.name).join(', ') || 'No folder'
+                : 'No folder (optional)'}
+            </Text>
+            <ChevronDown color={Colors.textMuted} size={20} />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Instrument</Text>
+          <TouchableOpacity
+            style={styles.dropdown}
+            onPress={() => { clearSelection(); setShowInstrumentModal(true); }}
+            activeOpacity={0.7}
+            testID="instrument-dropdown"
+          >
+            <Text
+              style={[
+                styles.dropdownText,
+                !selectedInstrumentObj && styles.dropdownPlaceholder,
+              ]}
+            >
+              {selectedInstrumentObj ? selectedInstrumentObj.name : 'Select instrument...'}
+            </Text>
+            <ChevronDown color={Colors.textMuted} size={20} />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Key</Text>
+          <Text style={styles.sectionHint}>Tap to select · Long press for #, b and m</Text>
+          <View style={styles.keysContainer}>
+            {BASE_NOTES.map((note) => {
+              const isSelected = selectedKey === note;
+              const isExpanded = expandedNote === note;
+              const hasSelectedVariant =
+                selectedKey !== null &&
+                selectedKey !== note &&
+                EXTENDED_NOTES[note].includes(selectedKey);
+
+              return (
+                <View key={note} style={styles.keyColumn}>
+                  <TouchableOpacity
+                    style={[
+                      styles.keyButton,
+                      isSelected && styles.keyButtonSelected,
+                      hasSelectedVariant && styles.keyButtonVariantSelected,
+                    ]}
+                    onPress={() => handleNoteTap(note)}
+                    onLongPress={() => handleNoteLongPress(note)}
+                    delayLongPress={400}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.keyText,
+                        isSelected && styles.keyTextSelected,
+                        hasSelectedVariant && styles.keyTextVariantSelected,
+                      ]}
+                    >
+                      {hasSelectedVariant ? selectedKey : note}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {isExpanded && (
+                    <Animated.View
+                      style={[
+                        styles.extendedContainer,
+                        {
+                          opacity: expandAnim,
+                          transform: [
+                            {
+                              translateY: expandAnim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [-8, 0],
+                              }),
+                            },
+                          ],
+                        },
+                      ]}
+                    >
+                      {EXTENDED_NOTES[note]
+                        .filter((n) => n !== note)
+                        .map((extNote) => (
+                          <TouchableOpacity
+                            key={extNote}
+                            style={[
+                              styles.extendedButton,
+                              selectedKey === extNote && styles.extendedButtonSelected,
+                            ]}
+                            onPress={() => handleExtendedSelect(extNote)}
+                            activeOpacity={0.7}
+                          >
+                            <Text
+                              style={[
+                                styles.extendedText,
+                                selectedKey === extNote && styles.extendedTextSelected,
+                              ]}
+                            >
+                              {extNote}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                    </Animated.View>
+                  )}
+                </View>
+              );
+            })}
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <View style={styles.scanRow}>
+            <Text style={styles.sectionLabel}>Lyrics</Text>
+            <TouchableOpacity
+              style={styles.scanButton}
+              onPress={() => setShowScanModal(true)}
+              disabled={isScanning}
+              activeOpacity={0.7}
+              testID="scan-button"
+            >
+              {isScanning ? (
+                <ActivityIndicator size="small" color={Colors.white} />
+              ) : (
+                <>
+                  <ScanLine size={16} color={Colors.white} />
+                  <Text style={styles.scanButtonText}>Scan</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+          <View style={styles.toggleRow}>
+            <TouchableOpacity
+              style={[
+                styles.toggleOption,
+                lyricsMode === 'with' && styles.toggleOptionActive,
+              ]}
+              onPress={() => {
+                setLyricsMode('with');
+                clearSelection();
+                if (Platform.OS !== 'web') {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }
+              }}
+              activeOpacity={0.7}
+            >
+              <FileText
+                color={lyricsMode === 'with' ? Colors.primary : Colors.textMuted}
+                size={18}
+              />
+              <Text
+                style={[
+                  styles.toggleText,
+                  lyricsMode === 'with' && styles.toggleTextActive,
+                ]}
+              >
+                With Lyrics
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.toggleOption,
+                lyricsMode === 'without' && styles.toggleOptionActive,
+              ]}
+              onPress={() => {
+                setLyricsMode('without');
+                clearSelection();
+                if (Platform.OS !== 'web') {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }
+              }}
+              activeOpacity={0.7}
+            >
+              <Type
+                color={lyricsMode === 'without' ? Colors.primary : Colors.textMuted}
+                size={18}
+              />
+              <Text
+                style={[
+                  styles.toggleText,
+                  lyricsMode === 'without' && styles.toggleTextActive,
+                ]}
+              >
+                Without Lyrics
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {lyricsMode === 'with' && (
+            <View style={styles.editorContainer}>
+              {lyricsLines.length > 0 && (
+                <View style={styles.committedLines}>
+                  {lyricsLines.map((line) => renderEditorLine(line, false))}
+                </View>
+              )}
+
+              <View style={styles.lineInputRow}>
+                <TextInput
+                  ref={inputRef}
+                  style={styles.lineInput}
+                  placeholder={
+                    lyricsLines.length === 0
+                      ? 'Type a line and press Enter...'
+                      : 'Next line...'
+                  }
+                  placeholderTextColor={Colors.textMuted}
+                  value={currentInput}
+                  onChangeText={handleInputChange}
+                  onSubmitEditing={handleInputSubmit}
+                  onFocus={clearSelection}
+                  blurOnSubmit={false}
+                  returnKeyType="next"
+                  testID="lyrics-line-input"
+                />
+              </View>
+
+              {lyricsLines.length === 0 && (
+                <View style={styles.editorHint}>
+                  <Text style={styles.editorHintText}>
+                    Type a lyric line and press Enter.{'\n'}
+                    Then tap + to add a chord.
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+
+          {lyricsMode === 'without' && (
+            <View style={styles.editorContainer}>
+              {chordOnlyLines.length > 0 && (
+                <View style={styles.committedLines}>
+                  {chordOnlyLines.map((line) => renderEditorLine(line, true))}
+                </View>
+              )}
+
+              <TouchableOpacity
+                style={styles.addBarButton}
+                onPress={addBar}
+                activeOpacity={0.7}
+              >
+                <Plus size={18} color={Colors.primary} />
+                <Text style={styles.addBarText}>Add Bar</Text>
+              </TouchableOpacity>
+
+              {chordOnlyLines.length === 0 && (
+                <View style={styles.editorHint}>
+                  <Text style={styles.editorHintText}>
+                    Tap "Add Bar" to create a measure.{'\n'}
+                    Then tap + to add chords and drag to position them.
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+        </View>
+
+        <View style={{ height: 80 }} />
+      </ScrollView>
+
+      <Modal
+        visible={chordPicker !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setChordPicker(null)}
+      >
+        <TouchableOpacity
+          style={styles.chordPickerOverlay}
+          activeOpacity={1}
+          onPress={() => setChordPicker(null)}
+        >
+          <View style={styles.chordPickerCard}>
+            <View style={styles.chordPickerHeader}>
+              <Text style={styles.chordPickerTitle}>
+                {selectedKey ? `Scale of ${selectedKey}` : 'Select chord'}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setChordPicker(null)}
+                hitSlop={8}
+              >
+                <X size={18} color={Colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.chordPickerGrid}>
+              {scaleNotes.map((note) => (
+                <TouchableOpacity
+                  key={note}
+                  style={styles.chordPickerNote}
+                  onPress={() => handleChordSelect(note)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.chordPickerNoteText}>{note}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {!selectedKey && (
+              <Text style={styles.chordPickerHint}>
+                Select a key above for scale-based chords
+              </Text>
+            )}
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      <Modal
+        visible={showFolderModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setShowFolderModal(false)}
+      >
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Select Folder</Text>
+            <TouchableOpacity
+              onPress={() => setShowFolderModal(false)}
+              hitSlop={8}
+            >
+              <X color={Colors.textSecondary} size={22} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+            <TouchableOpacity
+              style={[
+                styles.folderOption,
+                selectedFolderIds.length === 0 && styles.folderOptionSelected,
+              ]}
+              onPress={() => {
+                setSelectedFolderIds([]);
+                setShowFolderModal(false);
+                if (Platform.OS !== 'web') {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }
+              }}
+              activeOpacity={0.7}
+            >
+              <Text
+                style={[
+                  styles.folderOptionText,
+                  selectedFolderIds.length === 0 && styles.folderOptionTextSelected,
+                ]}
+              >
+                No folder
+              </Text>
+              {selectedFolderIds.length === 0 && <Check color={Colors.primary} size={20} />}
+            </TouchableOpacity>
+            {folders.map((folder) => {
+              const isSelected = selectedFolderIds.includes(folder.id);
+              return (
+                <TouchableOpacity
+                  key={folder.id}
+                  style={[
+                    styles.folderOption,
+                    isSelected && styles.folderOptionSelected,
+                  ]}
+                  onPress={() => {
+                    setSelectedFolderIds((prev) =>
+                      isSelected ? prev.filter((fid) => fid !== folder.id) : [...prev, folder.id]
+                    );
+                    if (Platform.OS !== 'web') {
+                      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    }
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    style={[
+                      styles.folderOptionText,
+                      isSelected && styles.folderOptionTextSelected,
+                    ]}
+                  >
+                    {folder.name}
+                  </Text>
+                  {isSelected && <Check color={Colors.primary} size={20} />}
+                </TouchableOpacity>
+              );
+            })}
+            <View style={{ height: 40 }} />
+          </ScrollView>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={showScanModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowScanModal(false)}
+      >
+        <TouchableOpacity
+          style={styles.scanModalOverlay}
+          activeOpacity={1}
+          onPress={() => setShowScanModal(false)}
+        >
+          <View style={styles.scanModalCard}>
+            <Text style={styles.scanModalTitle}>Scan Sheet Music</Text>
+            <Text style={styles.scanModalSubtitle}>
+              Take a photo or upload an image of sheet music. AI will extract the notes and lyrics.
+            </Text>
+            <View style={styles.scanModalButtons}>
+              <TouchableOpacity
+                style={styles.scanModalOption}
+                onPress={handleScanFromCamera}
+                activeOpacity={0.7}
+              >
+                <View style={styles.scanModalIconWrap}>
+                  <Camera size={24} color={Colors.primary} />
+                </View>
+                <Text style={styles.scanModalOptionText}>Take Photo</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.scanModalOption}
+                onPress={handleScanFromGallery}
+                activeOpacity={0.7}
+              >
+                <View style={styles.scanModalIconWrap}>
+                  <ImageIcon size={24} color={Colors.primary} />
+                </View>
+                <Text style={styles.scanModalOptionText}>Upload Image</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {isScanning && (
+        <View style={styles.scanningOverlay}>
+          <View style={styles.scanningCard}>
+            <ActivityIndicator size="large" color={Colors.primary} />
+            <Text style={styles.scanningText}>Analyzing sheet music...</Text>
+            <Text style={styles.scanningSubtext}>This may take a few seconds</Text>
+          </View>
+        </View>
+      )}
+
+      <Modal
+        visible={showInstrumentModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setShowInstrumentModal(false)}
+      >
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Select Instrument</Text>
+            <TouchableOpacity
+              onPress={() => setShowInstrumentModal(false)}
+              hitSlop={8}
+            >
+              <X color={Colors.textSecondary} size={22} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+            {instrumentSections.map(([category, instruments]) => (
+              <View key={category} style={styles.instrumentCategory}>
+                <Text style={styles.categoryLabel}>{category}</Text>
+                {instruments.map((inst) => (
+                  <TouchableOpacity
+                    key={inst.key}
+                    style={[
+                      styles.instrumentOption,
+                      selectedInstrument === inst.key && styles.instrumentOptionSelected,
+                    ]}
+                    onPress={() => {
+                      setSelectedInstrument(inst.key);
+                      setShowInstrumentModal(false);
+                      if (Platform.OS !== 'web') {
+                        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                      }
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.instrumentOptionText,
+                        selectedInstrument === inst.key &&
+                          styles.instrumentOptionTextSelected,
+                      ]}
+                    >
+                      {inst.name}
+                    </Text>
+                    {selectedInstrument === inst.key && (
+                      <Check color={Colors.primary} size={20} />
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ))}
+            <View style={{ height: 40 }} />
+          </ScrollView>
+        </View>
+      </Modal>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  scrollView: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingBottom: 40,
+  },
+  saveButton: {
+    color: Colors.primary,
+    fontSize: 16,
+    fontWeight: '600' as const,
+  },
+  saveButtonDisabled: {
+    opacity: 0.35,
+  },
+  section: {
+    paddingHorizontal: 20,
+    paddingTop: 24,
+  },
+  sectionLabel: {
+    fontSize: 13,
+    fontWeight: '600' as const,
+    color: Colors.textSecondary,
+    textTransform: 'uppercase' as const,
+    letterSpacing: 0.8,
+    marginBottom: 10,
+  },
+  sectionHint: {
+    fontSize: 12,
+    color: Colors.textMuted,
+    marginBottom: 12,
+    marginTop: -4,
+  },
+  inputContainer: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    backgroundColor: Colors.card,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    height: 52,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  textInput: {
+    flex: 1,
+    marginLeft: 12,
+    fontSize: 16,
+    color: Colors.text,
+  },
+  dropdown: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    backgroundColor: Colors.card,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    height: 52,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  dropdownText: {
+    fontSize: 16,
+    color: Colors.text,
+  },
+  dropdownPlaceholder: {
+    color: Colors.textMuted,
+  },
+  keysContainer: {
+    flexDirection: 'row' as const,
+    justifyContent: 'space-between' as const,
+    gap: 6,
+  },
+  keyColumn: {
+    flex: 1,
+    alignItems: 'center' as const,
+  },
+  keyButton: {
+    width: '100%' as const,
+    aspectRatio: 1,
+    maxHeight: 48,
+    borderRadius: 12,
+    backgroundColor: Colors.card,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+  },
+  keyButtonSelected: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  keyButtonVariantSelected: {
+    backgroundColor: Colors.primaryMuted,
+    borderColor: Colors.primary,
+  },
+  keyText: {
+    fontSize: 17,
+    fontWeight: '700' as const,
+    color: Colors.text,
+  },
+  keyTextSelected: {
+    color: Colors.white,
+  },
+  keyTextVariantSelected: {
+    color: Colors.primary,
+  },
+  extendedContainer: {
+    marginTop: 6,
+    gap: 4,
+    width: '100%' as const,
+  },
+  extendedButton: {
+    width: '100%' as const,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: Colors.surface,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+  },
+  extendedButtonSelected: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  extendedText: {
+    fontSize: 14,
+    fontWeight: '600' as const,
+    color: Colors.textSecondary,
+  },
+  extendedTextSelected: {
+    color: Colors.white,
+  },
+  toggleRow: {
+    flexDirection: 'row' as const,
+    gap: 10,
+  },
+  toggleOption: {
+    flex: 1,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: Colors.card,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+  },
+  toggleOptionActive: {
+    backgroundColor: Colors.primaryMuted,
+    borderColor: Colors.primary,
+  },
+  toggleText: {
+    fontSize: 14,
+    fontWeight: '600' as const,
+    color: Colors.textMuted,
+  },
+  toggleTextActive: {
+    color: Colors.primary,
+  },
+  editorContainer: {
+    marginTop: 14,
+  },
+  committedLines: {
+    gap: 10,
+    marginBottom: 12,
+  },
+  editorLineBox: {
+    backgroundColor: Colors.card,
+    borderRadius: 14,
+    padding: 14,
+    paddingTop: 8,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  lineTopRow: {
+    flexDirection: 'row' as const,
+    justifyContent: 'flex-end' as const,
+    marginBottom: 2,
+  },
+  lineDeleteBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: Colors.surface,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  lineContentRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+  },
+  wordsArea: {
+    flex: 1,
+  },
+  chordsOverlay: {
+    height: 28,
+    width: '100%' as const,
+    position: 'relative' as const,
+    marginBottom: 4,
+    overflow: 'visible' as const,
+  },
+  chordsOverlayDense: {
+    height: 22,
+  },
+  wordsRow: {
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    gap: 6,
+    alignItems: 'flex-end' as const,
+    minHeight: 24,
+  },
+  wordsRowEven: {
+    justifyContent: 'space-evenly' as const,
+    gap: 0,
+  },
+  wordColumn: {
+    alignItems: 'center' as const,
+    marginBottom: 4,
+  },
+  beatColumn: {
+    flex: 1,
+    alignItems: 'center' as const,
+  },
+  lineAddChordBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Colors.primaryMuted,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    borderWidth: 1.5,
+    borderColor: 'rgba(224, 145, 69, 0.3)',
+    marginLeft: 8,
+  },
+  chordBadgeAbsolute: {
+    position: 'absolute' as const,
+    top: 0,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    backgroundColor: Colors.primary,
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    gap: 3,
+    zIndex: 10,
+  },
+  chordBadgeDense: {
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    gap: 2,
+    borderRadius: 6,
+  },
+  chordBadgeSelected: {
+    borderWidth: 2,
+    borderColor: '#FFD700',
+    shadowColor: '#FFD700',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.5,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  chordBadgeText: {
+    fontSize: 13,
+    fontWeight: '700' as const,
+    color: Colors.white,
+    letterSpacing: 0.3,
+  },
+  chordBadgeTextDense: {
+    fontSize: 10,
+  },
+  chordDeleteBtn: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: 'rgba(0,0,0,0.25)',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  chordDeleteBtnDense: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+  },
+  wordText: {
+    fontSize: 15,
+    color: Colors.text,
+    lineHeight: 20,
+  },
+  wordTextDense: {
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  beatMarkerText: {
+    fontSize: 14,
+    color: Colors.textMuted,
+    lineHeight: 20,
+  },
+  lineInputRow: {
+    backgroundColor: Colors.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    overflow: 'hidden' as const,
+  },
+  lineInput: {
+    padding: 16,
+    fontSize: 15,
+    color: Colors.text,
+    minHeight: 50,
+  },
+  addBarButton: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: 8,
+    backgroundColor: Colors.card,
+    borderRadius: 14,
+    paddingVertical: 14,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    borderStyle: 'dashed' as const,
+  },
+  addBarText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.primary,
+  },
+  editorHint: {
+    marginTop: 10,
+    paddingHorizontal: 4,
+  },
+  editorHintText: {
+    fontSize: 13,
+    color: Colors.textMuted,
+    lineHeight: 19,
+    textAlign: 'center' as const,
+  },
+  chordPickerOverlay: {
+    flex: 1,
+    backgroundColor: Colors.overlay,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    padding: 30,
+  },
+  chordPickerCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: 20,
+    padding: 20,
+    width: '100%' as const,
+    maxWidth: 340,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+  },
+  chordPickerHeader: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    marginBottom: 16,
+  },
+  chordPickerTitle: {
+    fontSize: 16,
+    fontWeight: '700' as const,
+    color: Colors.text,
+  },
+  chordPickerGrid: {
+    flexDirection: 'row' as const,
+    flexWrap: 'wrap' as const,
+    gap: 8,
+    justifyContent: 'center' as const,
+  },
+  chordPickerNote: {
+    minWidth: 52,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: Colors.card,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+  },
+  chordPickerNoteText: {
+    fontSize: 17,
+    fontWeight: '700' as const,
+    color: Colors.primary,
+  },
+  chordPickerHint: {
+    marginTop: 12,
+    fontSize: 12,
+    color: Colors.textMuted,
+    textAlign: 'center' as const,
+  },
+  modalContainer: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  modalHeader: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+    backgroundColor: Colors.surface,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700' as const,
+    color: Colors.text,
+  },
+  modalScroll: {
+    flex: 1,
+  },
+  instrumentCategory: {
+    paddingTop: 20,
+  },
+  categoryLabel: {
+    fontSize: 12,
+    fontWeight: '600' as const,
+    color: Colors.textMuted,
+    textTransform: 'uppercase' as const,
+    letterSpacing: 0.8,
+    paddingHorizontal: 20,
+    marginBottom: 6,
+  },
+  instrumentOption: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+  },
+  instrumentOptionSelected: {
+    backgroundColor: Colors.primaryMuted,
+  },
+  instrumentOptionText: {
+    fontSize: 16,
+    color: Colors.text,
+  },
+  instrumentOptionTextSelected: {
+    color: Colors.primary,
+    fontWeight: '600' as const,
+  },
+  folderOption: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+  },
+  folderOptionSelected: {
+    backgroundColor: Colors.primaryMuted,
+  },
+  folderOptionText: {
+    fontSize: 16,
+    color: Colors.text,
+  },
+  folderOptionTextSelected: {
+    color: Colors.primary,
+    fontWeight: '600' as const,
+  },
+  scanRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+  },
+  scanButton: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 6,
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    marginBottom: 10,
+  },
+  scanButtonText: {
+    fontSize: 13,
+    fontWeight: '700' as const,
+    color: Colors.white,
+  },
+  scanModalOverlay: {
+    flex: 1,
+    backgroundColor: Colors.overlay,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    padding: 30,
+  },
+  scanModalCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: 20,
+    padding: 24,
+    width: '100%' as const,
+    maxWidth: 320,
+    alignItems: 'center' as const,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+  },
+  scanModalTitle: {
+    fontSize: 18,
+    fontWeight: '700' as const,
+    color: Colors.text,
+    marginBottom: 8,
+  },
+  scanModalSubtitle: {
+    fontSize: 13,
+    color: Colors.textMuted,
+    textAlign: 'center' as const,
+    lineHeight: 18,
+    marginBottom: 24,
+  },
+  scanModalButtons: {
+    flexDirection: 'row' as const,
+    gap: 20,
+  },
+  scanModalOption: {
+    alignItems: 'center' as const,
+    gap: 10,
+  },
+  scanModalIconWrap: {
+    width: 60,
+    height: 60,
+    borderRadius: 16,
+    backgroundColor: Colors.primaryMuted,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    borderWidth: 1.5,
+    borderColor: 'rgba(224, 145, 69, 0.3)',
+  },
+  scanModalOptionText: {
+    fontSize: 13,
+    fontWeight: '600' as const,
+    color: Colors.text,
+  },
+  scanningOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: Colors.overlay,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    zIndex: 100,
+  },
+  scanningCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: 20,
+    padding: 32,
+    alignItems: 'center' as const,
+    gap: 14,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+  },
+  scanningText: {
+    fontSize: 16,
+    fontWeight: '700' as const,
+    color: Colors.text,
+  },
+  scanningSubtext: {
+    fontSize: 13,
+    color: Colors.textMuted,
+  },
+});

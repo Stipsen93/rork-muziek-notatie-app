@@ -1,0 +1,9 @@
+{
+  "apps": [
+    {
+      "name": "Issimo",
+      "path": "expo",
+      "framework": "react-native"
+    }
+  ]
+}

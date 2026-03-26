@@ -1,0 +1,55 @@
+export interface ChordPlacement {
+  id: string;
+  chord: string;
+  charIndex: number;
+}
+
+export interface LyricLine {
+  id: string;
+  text: string;
+  chords: ChordPlacement[];
+}
+
+export interface Song {
+  id: string;
+  title: string;
+  artist: string;
+  sourceInstrument: string;
+  lines: LyricLine[];
+  folderIds: string[];
+  isPublic: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Folder {
+  id: string;
+  name: string;
+  isPublic: boolean;
+  createdAt: number;
+}
+
+export interface Instrument {
+  key: string;
+  name: string;
+  shortName: string;
+  concertOffset: number;
+  category: string;
+}
+
+export interface UserProfile {
+  name: string;
+  defaultInstrument: string;
+}
+
+export interface PublicUser {
+  id: string;
+  name: string;
+  instrument: string;
+  songCount: number;
+}
+
+export interface PublicSong extends Song {
+  ownerName: string;
+  ownerId: string;
+}
