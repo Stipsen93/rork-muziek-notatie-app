@@ -318,20 +318,20 @@ export default function AuthScreen() {
               )}
             </TouchableOpacity>
 
-            <View style={styles.switchRow}>
-              <Text style={styles.switchText}>
-                {mode === 'login'
-                  ? t.noAccountYet
-                  : t.alreadyHaveAccount}
-              </Text>
-              <TouchableOpacity
-                onPress={() => switchMode(mode === 'login' ? 'register' : 'login')}
-              >
-                <Text style={styles.switchLink}>
-                  {mode === 'login' ? t.registerHere : t.loginHere}
+            {mode !== 'login' && (
+              <View style={styles.switchRow}>
+                <Text style={styles.switchText}>
+                  {t.alreadyHaveAccount}
                 </Text>
-              </TouchableOpacity>
-            </View>
+                <TouchableOpacity
+                  onPress={() => switchMode('login')}
+                >
+                  <Text style={styles.switchLink}>
+                    {t.loginHere}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
