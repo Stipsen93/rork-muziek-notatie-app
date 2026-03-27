@@ -32,6 +32,8 @@ import {
   Image as ImageIcon,
   Lock,
   Unlock,
+  Eye,
+  Pencil,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
@@ -43,6 +45,7 @@ import { useLanguage } from '@/hooks/useLanguageContext';
 import { generateId } from '@/utils/helpers';
 import { Song } from '@/types/music';
 import { scanSheetMusic, ScanResult } from '@/utils/openai';
+
 
 const BASE_NOTES = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 
@@ -259,6 +262,8 @@ export default function AddSongScreen() {
 
   const [isScanning, setIsScanning] = useState(false);
   const [showScanModal, setShowScanModal] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  const [previewLineWidth, setPreviewLineWidth] = useState<number>(0);
 
   const inputRef = useRef<TextInput>(null);
   const scrollRef = useRef<ScrollView>(null);
@@ -612,6 +617,47 @@ export default function AddSongScreen() {
       setIsScanning(false);
     }
   }, [applyScanResult, t.scanFailed, t.scanFailedMessage]);
+
+  const PREVIEW_CHAR_WIDTH = 8.4;
+  const PREVIEW_MONO_FONT = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' });
+
+  const previewLines = useMemo(() => {
+    const sourceLines = lyricsMode === 'with' ? lyricsLines : chordOnlyLines;
+    const effectiveWidth = previewLineWidth > 0 ? previewLineWidth : 300;
+
+    return sourceLines.map((el) => {
+      const rawChords = el.chords
+        .map((c) => ({
+          id: c.id,
+          chord: c.chord,
+          fraction: c.position,
+        }))
+        .sort((a, b) => a.fraction - b.fraction);
+
+      const resolvedPositions: number[] = [];
+      for (let i = 0; i < rawChords.length; i++) {
+        let pos = rawChords[i].fraction * effectiveWidth;
+        if (resolvedPositions.length > 0) {
+          const prevIdx = resolvedPositions.length - 1;
+          const prevEnd = resolvedPositions[prevIdx] + rawChords[prevIdx].chord.length * PREVIEW_CHAR_WIDTH + 6;
+          if (pos < prevEnd) {
+            pos = prevEnd;
+          }
+        }
+        resolvedPositions.push(pos);
+      }
+
+      return {
+        id: el.id,
+        text: lyricsMode === 'with' ? el.text : '',
+        chords: rawChords.map((c, i) => ({ ...c, resolvedLeft: resolvedPositions[i] })),
+      };
+    });
+  }, [lyricsMode, lyricsLines, chordOnlyLines, previewLineWidth]);
+
+  const handlePreviewLayout = useCallback((e: LayoutChangeEvent) => {
+    setPreviewLineWidth(e.nativeEvent.layout.width - 32);
+  }, []);
 
   const canSave = title.trim().length > 0 && selectedInstrument !== null;
 
@@ -1090,9 +1136,27 @@ export default function AddSongScreen() {
           )}
         </View>
 
-        <View style={{ height: 80 }} />
+        <View style={{ height: 120 }} />
         </Pressable>
       </ScrollView>
+
+      <View style={styles.previewButtonBar}>
+        <TouchableOpacity
+          style={styles.previewButton}
+          onPress={() => {
+            clearSelection();
+            setShowPreview(true);
+            if (Platform.OS !== 'web') {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            }
+          }}
+          activeOpacity={0.7}
+          testID="preview-button"
+        >
+          <Eye size={18} color={Colors.white} />
+          <Text style={styles.previewButtonText}>{t.preview}</Text>
+        </TouchableOpacity>
+      </View>
 
       <Modal
         visible={chordPicker !== null}
@@ -1255,6 +1319,86 @@ export default function AddSongScreen() {
             </View>
           </View>
         </TouchableOpacity>
+      </Modal>
+
+      <Modal
+        visible={showPreview}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setShowPreview(false)}
+      >
+        <View style={styles.previewModalContainer}>
+          <View style={styles.previewModalHeader}>
+            <Text style={styles.previewModalTitle}>{title || t.preview}</Text>
+            <TouchableOpacity
+              onPress={() => setShowPreview(false)}
+              hitSlop={8}
+            >
+              <X color={Colors.textSecondary} size={22} />
+            </TouchableOpacity>
+          </View>
+
+          {selectedInstrumentObj && (
+            <View style={styles.previewInstrumentBar}>
+              <Text style={styles.previewInstrumentLabel}>{selectedInstrumentObj.name}</Text>
+              {selectedKey && (
+                <View style={styles.previewKeyBadge}>
+                  <Text style={styles.previewKeyBadgeText}>{selectedKey}</Text>
+                </View>
+              )}
+            </View>
+          )}
+
+          <ScrollView
+            style={styles.previewScrollView}
+            contentContainerStyle={styles.previewScrollContent}
+            showsVerticalScrollIndicator={false}
+            onLayout={handlePreviewLayout}
+          >
+            {previewLines.map((line) => (
+              <View key={line.id} style={styles.previewLineBlock}>
+                {line.chords.length > 0 && (
+                  <View style={styles.previewChordLine}>
+                    {line.chords.map((chord) => (
+                      <Text
+                        key={chord.id}
+                        style={[
+                          styles.previewChordText,
+                          { left: chord.resolvedLeft, fontFamily: PREVIEW_MONO_FONT },
+                        ]}
+                      >
+                        {chord.chord}
+                      </Text>
+                    ))}
+                  </View>
+                )}
+                {line.text ? (
+                  <Text style={[styles.previewLyricText, { fontFamily: PREVIEW_MONO_FONT }]}>{line.text}</Text>
+                ) : line.chords.length > 0 ? (
+                  <View style={styles.previewEmptySpacing} />
+                ) : null}
+              </View>
+            ))}
+
+            {previewLines.length === 0 && (
+              <View style={styles.previewNoContent}>
+                <Text style={styles.previewNoContentText}>{t.noContent}</Text>
+              </View>
+            )}
+          </ScrollView>
+
+          <View style={styles.previewBottomBar}>
+            <TouchableOpacity
+              style={styles.previewEditButton}
+              onPress={() => setShowPreview(false)}
+              activeOpacity={0.7}
+              testID="preview-edit-button"
+            >
+              <Pencil size={18} color={Colors.white} />
+              <Text style={styles.previewEditButtonText}>{t.editBack}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
 
       {isScanning && (
@@ -1915,5 +2059,139 @@ const styles = StyleSheet.create({
   },
   visibilityTextPublic: {
     color: Colors.success,
+  },
+  previewButtonBar: {
+    position: 'absolute' as const,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    paddingBottom: Platform.OS === 'ios' ? 28 : 16,
+    backgroundColor: Colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+  previewButton: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: Colors.accent,
+  },
+  previewButtonText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.white,
+  },
+  previewModalContainer: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  previewModalHeader: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+    backgroundColor: Colors.surface,
+  },
+  previewModalTitle: {
+    fontSize: 18,
+    fontWeight: '700' as const,
+    color: Colors.text,
+    flex: 1,
+    marginRight: 12,
+  },
+  previewInstrumentBar: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: Colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+    gap: 10,
+  },
+  previewInstrumentLabel: {
+    fontSize: 13,
+    color: Colors.textMuted,
+    fontWeight: '500' as const,
+  },
+  previewKeyBadge: {
+    backgroundColor: Colors.primaryMuted,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  previewKeyBadgeText: {
+    fontSize: 13,
+    fontWeight: '700' as const,
+    color: Colors.primary,
+  },
+  previewScrollView: {
+    flex: 1,
+  },
+  previewScrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 100,
+  },
+  previewLineBlock: {
+    marginBottom: 4,
+  },
+  previewChordLine: {
+    height: 24,
+    position: 'relative' as const,
+  },
+  previewChordText: {
+    position: 'absolute' as const,
+    top: 0,
+    fontSize: 14,
+    color: Colors.chord,
+    fontWeight: '700' as const,
+  },
+  previewLyricText: {
+    fontSize: 14,
+    color: Colors.text,
+    lineHeight: 22,
+  },
+  previewEmptySpacing: {
+    height: 8,
+  },
+  previewNoContent: {
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    paddingTop: 60,
+  },
+  previewNoContentText: {
+    fontSize: 15,
+    color: Colors.textMuted,
+  },
+  previewBottomBar: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    paddingBottom: Platform.OS === 'ios' ? 28 : 16,
+    backgroundColor: Colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+  previewEditButton: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: Colors.primary,
+  },
+  previewEditButtonText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.white,
   },
 });

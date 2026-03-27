@@ -208,6 +208,10 @@ export interface Translations {
   deletingAccount: string;
   saveChanges: string;
   cancelEdit: string;
+
+  // Preview
+  preview: string;
+  editBack: string;
 }
 
 const nl: Translations = {
@@ -402,6 +406,9 @@ const nl: Translations = {
   deletingAccount: 'Verwijderen...',
   saveChanges: 'Opslaan',
   cancelEdit: 'Annuleren',
+
+  preview: 'Preview',
+  editBack: 'Bewerken',
 };
 
 const en: Translations = {
@@ -596,6 +603,9 @@ const en: Translations = {
   deletingAccount: 'Deleting...',
   saveChanges: 'Save changes',
   cancelEdit: 'Cancel',
+
+  preview: 'Preview',
+  editBack: 'Edit',
 };
 
 export const translations: Record<Language, Translations> = { en, nl };

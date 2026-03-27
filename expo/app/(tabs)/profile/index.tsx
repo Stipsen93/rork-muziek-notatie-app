@@ -143,7 +143,7 @@ export default function ProfileScreen() {
           </Text>
         </TouchableOpacity>
       </View>
-      <Text style={styles.versionText}>{t.version} 1.8</Text>
+      <Text style={styles.versionText}>{t.version} 1.9</Text>
     </ScrollView>
   );
 }
