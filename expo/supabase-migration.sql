@@ -89,9 +89,9 @@ create table if not exists public.songs (
 
 alter table public.songs enable row level security;
 
-create policy "Users can view own songs"
+create policy "Authenticated users can view all songs"
   on public.songs for select
-  using (auth.uid() = user_id);
+  using (auth.role() = 'authenticated');
 
 create policy "Users can insert own songs"
   on public.songs for insert
@@ -105,10 +105,6 @@ create policy "Users can delete own songs"
   on public.songs for delete
   using (auth.uid() = user_id);
 
-create policy "Anyone can view public songs"
-  on public.songs for select
-  using (is_public = true);
-
 -- 7. Folders table
 create table if not exists public.folders (
   id uuid default gen_random_uuid() primary key,
@@ -120,9 +116,9 @@ create table if not exists public.folders (
 
 alter table public.folders enable row level security;
 
-create policy "Users can view own folders"
+create policy "Authenticated users can view all folders"
   on public.folders for select
-  using (auth.uid() = user_id);
+  using (auth.role() = 'authenticated');
 
 create policy "Users can insert own folders"
   on public.folders for insert
