@@ -14,6 +14,7 @@ import {
   PanResponderGestureState,
   LayoutChangeEvent,
   KeyboardAvoidingView,
+  Pressable,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Stack } from 'expo-router';
@@ -64,6 +65,7 @@ const SHARP_ROOTS = new Set(['C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#']);
 const BAR_BEATS = ['1', '2', '3', '4'];
 const MIN_DRAG_PX = 3;
 const MAX_CHORDS_PER_LINE = 12;
+const POSITION_SCALE = 10000;
 
 function getScaleNotes(selectedKey: string | null): string[] {
   if (!selectedKey) return CHROMATIC_SHARPS;
@@ -202,16 +204,24 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
   );
 }
 
+function detectScale(line: { text: string; chords: { charIndex: number }[] }): number {
+  const maxCI = Math.max(0, ...line.chords.map((c) => c.charIndex));
+  const textLen = line.text ? line.text.length : 7;
+  if (maxCI > textLen + 10) {
+    return POSITION_SCALE;
+  }
+  return textLen || POSITION_SCALE;
+}
+
 function songToEditorLines(song: Song): EditorLine[] {
   return song.lines.map((line) => {
     const words = line.text ? line.text.split(/\s+/).filter(Boolean) : ['1', '2', '3', '4'];
-    const virtualText = line.text || words.join(' ');
-    const totalLen = virtualText.length;
+    const scale = detectScale(line);
 
     const chords: EditorChord[] = line.chords.map((c) => ({
       id: c.id,
       chord: c.chord,
-      position: totalLen > 0 ? Math.min(1, Math.max(0, c.charIndex / totalLen)) : 0,
+      position: scale > 0 ? Math.min(1, Math.max(0, c.charIndex / scale)) : 0,
     }));
 
     return { id: line.id, text: line.text, words, chords };
@@ -523,7 +533,7 @@ export default function AddSongScreen() {
       const chords: EditorChord[] = line.chords.map((c) => ({
         id: generateId(),
         chord: c.chord,
-        position: totalLen > 0 ? Math.min(0.95, Math.max(0, c.charIndex / totalLen)) : 0,
+        position: totalLen > 0 ? Math.min(0.95, Math.max(0, c.charIndex / Math.max(totalLen, 1))) : 0,
       }));
 
       return {
@@ -613,12 +623,10 @@ export default function AddSongScreen() {
 
     if (sourceLines.length > 0) {
       lines = sourceLines.map((el) => {
-        const virtualText = lyricsMode === 'with' ? el.text : el.words.join(' ');
-        const totalLen = virtualText.length;
         const chords = el.chords.map((c) => ({
           id: c.id,
           chord: c.chord,
-          charIndex: Math.max(0, Math.round(c.position * totalLen)),
+          charIndex: Math.max(0, Math.round(c.position * POSITION_SCALE)),
         }));
         return { id: el.id, text: lyricsMode === 'with' ? el.text : '', chords };
       });
@@ -769,6 +777,7 @@ export default function AddSongScreen() {
         onScrollBeginDrag={clearSelection}
         automaticallyAdjustKeyboardInsets
       >
+        <Pressable onPress={clearSelection}>
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>{t.visibility}</Text>
           <TouchableOpacity
@@ -1080,6 +1089,7 @@ export default function AddSongScreen() {
         </View>
 
         <View style={{ height: 80 }} />
+        </Pressable>
       </ScrollView>
 
       <Modal

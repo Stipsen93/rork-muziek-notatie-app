@@ -21,6 +21,7 @@ import { transposeChord } from '@/utils/transposition';
 
 const CHAR_WIDTH = 8.4;
 const MONO_FONT_SIZE = 14;
+const POSITION_SCALE = 10000;
 const MONO_FONT = Platform.select({
   ios: 'Menlo',
   android: 'monospace',
@@ -68,12 +69,13 @@ export default function SongViewerScreen() {
     if (!song) return [];
     const effectiveWidth = lineWidth > 0 ? lineWidth : 300;
     return song.lines.map((line) => {
-      const virtualText = line.text || '1 2 3 4';
-      const totalLen = virtualText.length;
+      const maxCI = Math.max(0, ...line.chords.map((c) => c.charIndex));
+      const textLen = line.text ? line.text.length : 7;
+      const scale = maxCI > textLen + 10 ? POSITION_SCALE : (textLen || POSITION_SCALE);
 
       const rawChords = line.chords
         .map((c) => {
-          const fraction = totalLen > 0 ? Math.min(1, Math.max(0, c.charIndex / totalLen)) : 0;
+          const fraction = scale > 0 ? Math.min(1, Math.max(0, c.charIndex / scale)) : 0;
           return {
             ...c,
             chord: transposeChord(c.chord, song.sourceInstrument, viewInstrument),
