@@ -128,6 +128,8 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
   onMoveRef.current = onMove;
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onDeleteRef = useRef(onDelete);
+  onDeleteRef.current = onDelete;
   const isDragging = useRef(false);
 
   useEffect(() => {
@@ -175,35 +177,54 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
     })
   ).current;
 
+  const handleDelete = useCallback(() => {
+    console.log('[DraggableChord] Delete pressed for chord:', chordRef.current.id);
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    onDeleteRef.current(chordRef.current.id);
+  }, []);
+
   const leftPos = chord.position * lineWidth;
 
   return (
-    <Animated.View
-      {...panResponder.panHandlers}
+    <View
       style={[
         styles.chordBadgeAbsolute,
-        dense && styles.chordBadgeDense,
-        isSelected && styles.chordBadgeSelected,
         {
           left: leftPos,
-          transform: [{ translateX }],
         },
       ]}
     >
-      {isSelected && (
-        <GripHorizontal size={dense ? 8 : 10} color="rgba(255,255,255,0.4)" style={{ marginRight: 1 }} />
-      )}
-      <Text style={[styles.chordBadgeText, dense && styles.chordBadgeTextDense]}>{chord.chord}</Text>
+      <Animated.View
+        {...panResponder.panHandlers}
+        style={[
+          styles.chordBadgeInner,
+          dense && styles.chordBadgeDense,
+          isSelected && styles.chordBadgeSelected,
+          {
+            transform: [{ translateX }],
+          },
+        ]}
+      >
+        {isSelected && (
+          <GripHorizontal size={dense ? 8 : 10} color="rgba(255,255,255,0.4)" style={{ marginRight: 1 }} />
+        )}
+        <Text style={[styles.chordBadgeText, dense && styles.chordBadgeTextDense]}>{chord.chord}</Text>
+      </Animated.View>
       {isSelected && (
         <TouchableOpacity
-          onPress={() => onDelete(chord.id)}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          style={[styles.chordDeleteBtn, dense && styles.chordDeleteBtnDense]}
+          onPress={handleDelete}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          style={[
+            styles.chordDeleteBtnFloating,
+            dense && styles.chordDeleteBtnFloatingDense,
+          ]}
         >
-          <X size={dense ? 8 : 10} color="rgba(255,255,255,0.7)" />
+          <X size={dense ? 8 : 10} color="rgba(255,255,255,0.9)" />
         </TouchableOpacity>
       )}
-    </Animated.View>
+    </View>
   );
 }
 
@@ -1714,6 +1735,11 @@ const styles = StyleSheet.create({
   chordBadgeAbsolute: {
     position: 'absolute' as const,
     top: 0,
+    zIndex: 10,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+  },
+  chordBadgeInner: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     backgroundColor: Colors.primary,
@@ -1721,7 +1747,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 3,
     gap: 3,
-    zIndex: 10,
   },
   chordBadgeDense: {
     paddingHorizontal: 4,
@@ -1759,6 +1784,25 @@ const styles = StyleSheet.create({
     width: 12,
     height: 12,
     borderRadius: 6,
+  },
+  chordDeleteBtnFloating: {
+    position: 'absolute' as const,
+    top: -6,
+    right: -6,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(220,50,50,0.85)',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    zIndex: 20,
+  },
+  chordDeleteBtnFloatingDense: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    top: -5,
+    right: -5,
   },
   wordText: {
     fontSize: 15,
