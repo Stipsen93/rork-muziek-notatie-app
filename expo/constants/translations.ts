@@ -123,6 +123,10 @@ export interface Translations {
   importSelection: string;
   importItems: string;
 
+  // Recommended songs
+  recommendedSongs: string;
+  recommendedSongsSubtitle: string;
+
   // Import dialogs
   songAlreadyImported: string;
   songAlreadyImportedMessage: string;
@@ -293,6 +297,9 @@ const nl: Translations = {
   importSelection: 'Importeer selectie',
   importItems: 'item(s) importeren?',
 
+  recommendedSongs: 'Aanbevolen nummers',
+  recommendedSongsSubtitle: 'Populaire nummers voor blaasinstrumenten',
+
   songAlreadyImported: 'Nummer al geïmporteerd',
   songAlreadyImportedMessage: 'Je hebt "{title}" al in je bibliotheek. Wat wil je doen?',
   importAndRemoveOld: 'Importeer & verwijder oude',
@@ -458,6 +465,9 @@ const en: Translations = {
   import_: 'Import',
   importSelection: 'Import selection',
   importItems: 'item(s) to import?',
+
+  recommendedSongs: 'Recommended songs',
+  recommendedSongsSubtitle: 'Popular songs for wind instruments',
 
   songAlreadyImported: 'Song already imported',
   songAlreadyImportedMessage: 'You already have "{title}" in your library. What do you want to do?',

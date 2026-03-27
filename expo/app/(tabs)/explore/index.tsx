@@ -11,7 +11,7 @@ import {
   Animated,
   RefreshControl,
 } from 'react-native';
-import { Search, User, ChevronRight, Music, TrendingUp, Users, Download } from 'lucide-react-native';
+import { Search, User, ChevronRight, Music, TrendingUp, Users, Download, Star } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import Colors from '@/constants/colors';
@@ -21,6 +21,7 @@ import { useAuth } from '@/hooks/useAuthContext';
 import { useSongs } from '@/hooks/useSongsContext';
 import { useLanguage } from '@/hooks/useLanguageContext';
 import { Song, LyricLine } from '@/types/music';
+import { RECOMMENDED_SONGS, RecommendedSong } from '@/mocks/recommendedSongs';
 
 type TabKey = 'songs' | 'accounts';
 
@@ -180,6 +181,63 @@ export default function ExploreScreen() {
     return localSongs.find((ls) => ls.title.toLowerCase() === title.toLowerCase()) ?? null;
   }, [localSongs]);
 
+  const handleImportRecommended = useCallback((rec: RecommendedSong) => {
+    const makeSong = (): Song => ({
+      id: rec.id,
+      title: rec.title,
+      artist: rec.artist,
+      sourceInstrument: rec.instrument,
+      lines: rec.lines,
+      folderIds: [],
+      isPublic: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+
+    const duplicate = findDuplicateSong(rec.title);
+
+    if (duplicate) {
+      Alert.alert(
+        t.songAlreadyImported,
+        t.songAlreadyImportedMessage.replace('{title}', rec.title),
+        [
+          {
+            text: t.importAndRemoveOld,
+            onPress: () => {
+              deleteSong(duplicate.id);
+              importSong(makeSong());
+              Alert.alert(t.success, t.oldRemovedReimported);
+            },
+          },
+          {
+            text: t.importAndKeepOld,
+            onPress: () => {
+              importSong(makeSong());
+              Alert.alert(t.success, t.addedToLibrary);
+            },
+          },
+          { text: t.cancel, style: 'cancel' },
+        ]
+      );
+      return;
+    }
+
+    Alert.alert(
+      t.importSong,
+      t.importSongMessage.replace('{title}', rec.title),
+      [
+        { text: t.cancel, style: 'cancel' },
+        {
+          text: t.import_,
+          onPress: () => {
+            importSong(makeSong());
+            Alert.alert(t.success, t.addedToLibrary);
+          },
+        },
+      ]
+    );
+  }, [importSong, findDuplicateSong, deleteSong, t]);
+
   const handleImportPopularSong = useCallback((song: PopularSong) => {
     const makeSong = (): Song => ({
       id: song.original_id,
@@ -326,40 +384,85 @@ export default function ExploreScreen() {
       </View>
 
       {activeTab === 'songs' ? (
-        <View style={styles.tabContent}>
-          <View style={styles.sectionHeader}>
-            <TrendingUp color={Colors.accent} size={16} />
-            <Text style={styles.sectionTitle}>{t.topPopularSongs}</Text>
-          </View>
-
-          {popularSongsQuery.isLoading ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color={Colors.primary} />
-            </View>
-          ) : (
-            <FlatList
-              data={popularSongsQuery.data ?? []}
-              renderItem={renderPopularSong}
-              keyExtractor={(item, index) => `${item.original_id}-${index}`}
-              contentContainerStyle={styles.list}
-              showsVerticalScrollIndicator={false}
-              refreshControl={
-                <RefreshControl
-                  refreshing={popularSongsQuery.isRefetching}
-                  onRefresh={() => popularSongsQuery.refetch()}
-                  tintColor={Colors.primary}
-                  colors={[Colors.primary]}
-                />
-              }
-              ListEmptyComponent={
-                <View style={styles.emptyContainer}>
-                  <Music color={Colors.textMuted} size={40} />
-                  <Text style={styles.emptyText}>{t.noSongsAvailable}</Text>
-                </View>
-              }
+        <FlatList
+          data={popularSongsQuery.data ?? []}
+          renderItem={renderPopularSong}
+          keyExtractor={(item, index) => `${item.original_id}-${index}`}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={popularSongsQuery.isRefetching}
+              onRefresh={() => popularSongsQuery.refetch()}
+              tintColor={Colors.primary}
+              colors={[Colors.primary]}
             />
-          )}
-        </View>
+          }
+          ListHeaderComponent={
+            <View style={styles.sectionHeader}>
+              <TrendingUp color={Colors.accent} size={16} />
+              <Text style={styles.sectionTitle}>{t.topPopularSongs}</Text>
+            </View>
+          }
+          ListEmptyComponent={
+            popularSongsQuery.isLoading ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator size="large" color={Colors.primary} />
+              </View>
+            ) : (
+              <View style={styles.emptyContainer}>
+                <Music color={Colors.textMuted} size={40} />
+                <Text style={styles.emptyText}>{t.noSongsAvailable}</Text>
+              </View>
+            )
+          }
+          ListFooterComponent={
+            <View>
+              <View style={styles.recommendedDivider} />
+              <View style={styles.sectionHeader}>
+                <Star color={Colors.accent} size={16} />
+                <View>
+                  <Text style={styles.sectionTitle}>{t.recommendedSongs}</Text>
+                  <Text style={styles.recommendedSubtitle}>{t.recommendedSongsSubtitle}</Text>
+                </View>
+              </View>
+              {RECOMMENDED_SONGS.map((rec, index) => {
+                const instrument = getInstrument(rec.instrument);
+                return (
+                  <TouchableOpacity
+                    key={rec.id}
+                    style={styles.recCard}
+                    onPress={() => handleImportRecommended(rec)}
+                    activeOpacity={0.7}
+                    testID={`recommended-song-${index}`}
+                  >
+                    <View style={styles.recIndex}>
+                      <Text style={styles.recIndexText}>{index + 1}</Text>
+                    </View>
+                    <View style={styles.songContent}>
+                      <Text style={styles.songTitle} numberOfLines={1}>{rec.title}</Text>
+                      <Text style={styles.songArtist} numberOfLines={1}>{rec.artist}</Text>
+                      <View style={styles.songMeta}>
+                        <View style={styles.instrumentChip}>
+                          <Text style={styles.instrumentChipText}>{instrument.shortName}</Text>
+                        </View>
+                        <Text style={styles.songMetaText}>{rec.lines.length} {t.lines}</Text>
+                      </View>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.importBtn}
+                      onPress={() => handleImportRecommended(rec)}
+                      activeOpacity={0.7}
+                    >
+                      <Download color={Colors.accent} size={16} />
+                    </TouchableOpacity>
+                  </TouchableOpacity>
+                );
+              })}
+              <View style={{ height: 40 }} />
+            </View>
+          }
+        />
       ) : (
         <View style={styles.tabContent}>
           <View style={styles.searchContainer}>
@@ -640,5 +743,54 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 15,
     color: Colors.textMuted,
+  },
+  recommendedDivider: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginHorizontal: 20,
+    marginTop: 20,
+    marginBottom: 4,
+  },
+  recommendedSubtitle: {
+    fontSize: 11,
+    color: Colors.textMuted,
+    marginTop: 2,
+  },
+  recCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.card,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  recIndex: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: Colors.accentMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  recIndexText: {
+    fontSize: 12,
+    fontWeight: '700' as const,
+    color: Colors.accent,
+  },
+  instrumentChip: {
+    backgroundColor: Colors.primaryMuted,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    marginRight: 6,
+  },
+  instrumentChipText: {
+    fontSize: 10,
+    fontWeight: '600' as const,
+    color: Colors.primary,
   },
 });
