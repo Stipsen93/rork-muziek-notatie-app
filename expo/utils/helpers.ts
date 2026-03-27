@@ -1,5 +1,7 @@
 export function generateId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+  const hex = () => Math.floor(Math.random() * 16).toString(16);
+  const s = (n: number) => Array.from({ length: n }, hex).join('');
+  return `${s(8)}-${s(4)}-4${s(3)}-${hex().replace(/[^89ab]/, '8')}${s(3)}-${s(12)}`;
 }
 
 export function formatDate(timestamp: number): string {

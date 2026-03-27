@@ -7,14 +7,62 @@ import { generateId } from '@/utils/helpers';
 import { supabase } from '@/utils/supabase';
 import { useAuth } from '@/hooks/useAuthContext';
 
-const getSongsKey = (userId: string) => `issimo_songs_${userId}`;
-const getFoldersKey = (userId: string) => `issimo_folders_${userId}`;
+const getLocalSongsKey = (userId: string) => `issimo_songs_cache_${userId}`;
+const getLocalFoldersKey = (userId: string) => `issimo_folders_cache_${userId}`;
 const getProfileKey = (userId: string) => `issimo_profile_${userId}`;
 
 const DEFAULT_PROFILE: UserProfile = {
   name: 'Musician',
   defaultInstrument: 'alto_sax',
 };
+
+function mapRemoteSong(rs: Record<string, unknown>): Song {
+  return {
+    id: rs.id as string,
+    title: rs.title as string,
+    artist: rs.artist as string,
+    sourceInstrument: rs.source_instrument as string,
+    lines: (rs.lines ?? []) as LyricLine[],
+    folderIds: (rs.folder_ids ?? []) as string[],
+    isPublic: rs.is_public as boolean,
+    createdAt: new Date(rs.created_at as string).getTime(),
+    updatedAt: new Date(rs.updated_at as string).getTime(),
+  };
+}
+
+function mapRemoteFolder(rf: Record<string, unknown>): Folder {
+  return {
+    id: rf.id as string,
+    name: rf.name as string,
+    isPublic: rf.is_public as boolean,
+    createdAt: new Date(rf.created_at as string).getTime(),
+  };
+}
+
+function songToRow(s: Song, userId: string) {
+  return {
+    id: s.id,
+    user_id: userId,
+    title: s.title,
+    artist: s.artist,
+    source_instrument: s.sourceInstrument,
+    lines: s.lines,
+    folder_ids: s.folderIds,
+    is_public: s.isPublic,
+    created_at: new Date(s.createdAt).toISOString(),
+    updated_at: new Date(s.updatedAt).toISOString(),
+  };
+}
+
+function folderToRow(f: Folder, userId: string) {
+  return {
+    id: f.id,
+    user_id: userId,
+    name: f.name,
+    is_public: f.isPublic,
+    created_at: new Date(f.createdAt).toISOString(),
+  };
+}
 
 export const [SongsProvider, useSongs] = createContextHook(() => {
   const queryClient = useQueryClient();
@@ -42,10 +90,26 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
     queryKey: ['songs', userId],
     queryFn: async () => {
       if (!userId) return [];
-      const stored = await AsyncStorage.getItem(getSongsKey(userId));
-      if (!stored) return [];
-      const parsed = JSON.parse(stored) as Song[];
-      return parsed.map((s) => ({ ...s, folderIds: s.folderIds ?? [] }));
+      console.log('[Songs] Fetching songs from Supabase for user:', userId);
+
+      const { data, error } = await supabase
+        .from('songs')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.log('[Songs] Supabase fetch error, falling back to cache:', error.message);
+        const cached = await AsyncStorage.getItem(getLocalSongsKey(userId));
+        if (cached) return JSON.parse(cached) as Song[];
+        return [];
+      }
+
+      const mapped = (data ?? []).map((row: Record<string, unknown>) => mapRemoteSong(row));
+      console.log('[Songs] Fetched', mapped.length, 'songs from Supabase');
+
+      await AsyncStorage.setItem(getLocalSongsKey(userId), JSON.stringify(mapped));
+      return mapped;
     },
     enabled: !!userId,
   });
@@ -54,8 +118,26 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
     queryKey: ['folders', userId],
     queryFn: async () => {
       if (!userId) return [];
-      const stored = await AsyncStorage.getItem(getFoldersKey(userId));
-      return stored ? (JSON.parse(stored) as Folder[]) : [];
+      console.log('[Folders] Fetching folders from Supabase for user:', userId);
+
+      const { data, error } = await supabase
+        .from('folders')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.log('[Folders] Supabase fetch error, falling back to cache:', error.message);
+        const cached = await AsyncStorage.getItem(getLocalFoldersKey(userId));
+        if (cached) return JSON.parse(cached) as Folder[];
+        return [];
+      }
+
+      const mapped = (data ?? []).map((row: Record<string, unknown>) => mapRemoteFolder(row));
+      console.log('[Folders] Fetched', mapped.length, 'folders from Supabase');
+
+      await AsyncStorage.setItem(getLocalFoldersKey(userId), JSON.stringify(mapped));
+      return mapped;
     },
     enabled: !!userId,
   });
@@ -82,41 +164,9 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
     if (profileQuery.data) setProfile(profileQuery.data);
   }, [profileQuery.data]);
 
-  const saveSongsMutation = useMutation({
-    mutationFn: async (updated: Song[]) => {
-      if (!userId) return updated;
-      await AsyncStorage.setItem(getSongsKey(userId), JSON.stringify(updated));
-      return updated;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['songs', userId] });
-    },
-  });
-
-  const saveFoldersMutation = useMutation({
-    mutationFn: async (updated: Folder[]) => {
-      if (!userId) return updated;
-      await AsyncStorage.setItem(getFoldersKey(userId), JSON.stringify(updated));
-      return updated;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['folders', userId] });
-    },
-  });
-
-  const saveProfileMutation = useMutation({
-    mutationFn: async (updated: UserProfile) => {
-      if (!userId) return updated;
-      await AsyncStorage.setItem(getProfileKey(userId), JSON.stringify(updated));
-      return updated;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['profile', userId] });
-    },
-  });
-
   const addSong = useCallback(
     (title: string, artist: string, instrument: string, lines: LyricLine[], folderIds: string[]) => {
+      if (!userId) return '';
       const now = Date.now();
       const song: Song = {
         id: generateId(),
@@ -131,34 +181,87 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
       };
       const updated = [song, ...songs];
       setSongs(updated);
-      saveSongsMutation.mutate(updated);
+
+      console.log('[Songs] Adding song to Supabase:', song.title);
+      supabase
+        .from('songs')
+        .insert(songToRow(song, userId))
+        .then(({ error }) => {
+          if (error) {
+            console.log('[Songs] Insert error:', error.message);
+          } else {
+            console.log('[Songs] Song inserted successfully');
+            void queryClient.invalidateQueries({ queryKey: ['songs', userId] });
+          }
+        });
+
       return song.id;
     },
-    [songs, saveSongsMutation]
+    [songs, userId, queryClient]
   );
 
   const updateSong = useCallback(
     (id: string, updates: Partial<Song>) => {
+      if (!userId) return;
       const updated = songs.map((s) =>
         s.id === id ? { ...s, ...updates, updatedAt: Date.now() } : s
       );
       setSongs(updated);
-      saveSongsMutation.mutate(updated);
+
+      const dbUpdates: Record<string, unknown> = {};
+      if (updates.title !== undefined) dbUpdates.title = updates.title;
+      if (updates.artist !== undefined) dbUpdates.artist = updates.artist;
+      if (updates.sourceInstrument !== undefined) dbUpdates.source_instrument = updates.sourceInstrument;
+      if (updates.lines !== undefined) dbUpdates.lines = updates.lines;
+      if (updates.folderIds !== undefined) dbUpdates.folder_ids = updates.folderIds;
+      if (updates.isPublic !== undefined) dbUpdates.is_public = updates.isPublic;
+      dbUpdates.updated_at = new Date().toISOString();
+
+      console.log('[Songs] Updating song in Supabase:', id);
+      supabase
+        .from('songs')
+        .update(dbUpdates)
+        .eq('id', id)
+        .eq('user_id', userId)
+        .then(({ error }) => {
+          if (error) {
+            console.log('[Songs] Update error:', error.message);
+          } else {
+            console.log('[Songs] Song updated successfully');
+            void queryClient.invalidateQueries({ queryKey: ['songs', userId] });
+          }
+        });
     },
-    [songs, saveSongsMutation]
+    [songs, userId, queryClient]
   );
 
   const deleteSong = useCallback(
     (id: string) => {
+      if (!userId) return;
       const updated = songs.filter((s) => s.id !== id);
       setSongs(updated);
-      saveSongsMutation.mutate(updated);
+
+      console.log('[Songs] Deleting song from Supabase:', id);
+      supabase
+        .from('songs')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', userId)
+        .then(({ error }) => {
+          if (error) {
+            console.log('[Songs] Delete error:', error.message);
+          } else {
+            console.log('[Songs] Song deleted successfully');
+            void queryClient.invalidateQueries({ queryKey: ['songs', userId] });
+          }
+        });
     },
-    [songs, saveSongsMutation]
+    [songs, userId, queryClient]
   );
 
   const importSong = useCallback(
     (song: Song) => {
+      if (!userId) return '';
       const now = Date.now();
       const imported: Song = {
         ...song,
@@ -170,14 +273,28 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
       };
       const updated = [imported, ...songs];
       setSongs(updated);
-      saveSongsMutation.mutate(updated);
+
+      console.log('[Songs] Importing song to Supabase:', imported.title);
+      supabase
+        .from('songs')
+        .insert(songToRow(imported, userId))
+        .then(({ error }) => {
+          if (error) {
+            console.log('[Songs] Import error:', error.message);
+          } else {
+            console.log('[Songs] Song imported successfully');
+            void queryClient.invalidateQueries({ queryKey: ['songs', userId] });
+          }
+        });
+
       return imported.id;
     },
-    [songs, saveSongsMutation]
+    [songs, userId, queryClient]
   );
 
   const importSongs = useCallback(
     (importedSongs: Song[]) => {
+      if (!userId) return [] as string[];
       const now = Date.now();
       const newSongs = importedSongs.map((song) => ({
         ...song,
@@ -189,14 +306,28 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
       }));
       const updated = [...newSongs, ...songs];
       setSongs(updated);
-      saveSongsMutation.mutate(updated);
+
+      console.log('[Songs] Importing', newSongs.length, 'songs to Supabase');
+      supabase
+        .from('songs')
+        .insert(newSongs.map((s) => songToRow(s, userId)))
+        .then(({ error }) => {
+          if (error) {
+            console.log('[Songs] Bulk import error:', error.message);
+          } else {
+            console.log('[Songs] Songs imported successfully');
+            void queryClient.invalidateQueries({ queryKey: ['songs', userId] });
+          }
+        });
+
       return newSongs.map((s) => s.id);
     },
-    [songs, saveSongsMutation]
+    [songs, userId, queryClient]
   );
 
   const importFolderWithSongs = useCallback(
     (folderName: string, folderSongs: Song[]) => {
+      if (!userId) return '';
       const now = Date.now();
       const newFolder: Folder = {
         id: generateId(),
@@ -216,15 +347,29 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
       const updatedSongs = [...newSongs, ...songs];
       setFolders(updatedFolders);
       setSongs(updatedSongs);
-      saveFoldersMutation.mutate(updatedFolders);
-      saveSongsMutation.mutate(updatedSongs);
+
+      console.log('[Songs] Importing folder with songs to Supabase:', folderName);
+      void Promise.all([
+        supabase.from('folders').insert(folderToRow(newFolder, userId)),
+        supabase.from('songs').insert(newSongs.map((s) => songToRow(s, userId))),
+      ]).then(([folderRes, songsRes]) => {
+        if (folderRes.error) console.log('[Folders] Import folder error:', folderRes.error.message);
+        if (songsRes.error) console.log('[Songs] Import folder songs error:', songsRes.error.message);
+        if (!folderRes.error && !songsRes.error) {
+          console.log('[Songs] Folder with songs imported successfully');
+        }
+        void queryClient.invalidateQueries({ queryKey: ['songs', userId] });
+        void queryClient.invalidateQueries({ queryKey: ['folders', userId] });
+      });
+
       return newFolder.id;
     },
-    [songs, folders, saveSongsMutation, saveFoldersMutation]
+    [songs, folders, userId, queryClient]
   );
 
   const addFolder = useCallback(
     (name: string, isPublic: boolean) => {
+      if (!userId) return '';
       const folder: Folder = {
         id: generateId(),
         name,
@@ -233,34 +378,106 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
       };
       const updated = [folder, ...folders];
       setFolders(updated);
-      saveFoldersMutation.mutate(updated);
+
+      console.log('[Folders] Adding folder to Supabase:', folder.name);
+      supabase
+        .from('folders')
+        .insert(folderToRow(folder, userId))
+        .then(({ error }) => {
+          if (error) {
+            console.log('[Folders] Insert error:', error.message);
+          } else {
+            console.log('[Folders] Folder inserted successfully');
+            void queryClient.invalidateQueries({ queryKey: ['folders', userId] });
+          }
+        });
+
       return folder.id;
     },
-    [folders, saveFoldersMutation]
+    [folders, userId, queryClient]
   );
 
   const updateFolder = useCallback(
     (id: string, updates: Partial<Folder>) => {
+      if (!userId) return;
       const updated = folders.map((f) => (f.id === id ? { ...f, ...updates } : f));
       setFolders(updated);
-      saveFoldersMutation.mutate(updated);
+
+      const dbUpdates: Record<string, unknown> = {};
+      if (updates.name !== undefined) dbUpdates.name = updates.name;
+      if (updates.isPublic !== undefined) dbUpdates.is_public = updates.isPublic;
+
+      console.log('[Folders] Updating folder in Supabase:', id);
+      supabase
+        .from('folders')
+        .update(dbUpdates)
+        .eq('id', id)
+        .eq('user_id', userId)
+        .then(({ error }) => {
+          if (error) {
+            console.log('[Folders] Update error:', error.message);
+          } else {
+            console.log('[Folders] Folder updated successfully');
+            void queryClient.invalidateQueries({ queryKey: ['folders', userId] });
+          }
+        });
     },
-    [folders, saveFoldersMutation]
+    [folders, userId, queryClient]
   );
 
   const deleteFolder = useCallback(
     (id: string) => {
+      if (!userId) return;
       const updated = folders.filter((f) => f.id !== id);
       setFolders(updated);
-      saveFoldersMutation.mutate(updated);
       const updatedSongs = songs.map((s) =>
         s.folderIds.includes(id) ? { ...s, folderIds: s.folderIds.filter((fid) => fid !== id) } : s
       );
       setSongs(updatedSongs);
-      saveSongsMutation.mutate(updatedSongs);
+
+      console.log('[Folders] Deleting folder from Supabase:', id);
+      supabase
+        .from('folders')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', userId)
+        .then(({ error }) => {
+          if (error) {
+            console.log('[Folders] Delete error:', error.message);
+          } else {
+            console.log('[Folders] Folder deleted successfully');
+            void queryClient.invalidateQueries({ queryKey: ['folders', userId] });
+          }
+        });
+
+      const songsToUpdate = songs.filter((s) => s.folderIds.includes(id));
+      for (const s of songsToUpdate) {
+        const newFolderIds = s.folderIds.filter((fid) => fid !== id);
+        supabase
+          .from('songs')
+          .update({ folder_ids: newFolderIds, updated_at: new Date().toISOString() })
+          .eq('id', s.id)
+          .eq('user_id', userId)
+          .then(({ error }) => {
+            if (error) console.log('[Songs] Update folder_ids error:', error.message);
+          });
+      }
+
+      void queryClient.invalidateQueries({ queryKey: ['songs', userId] });
     },
-    [folders, songs, saveFoldersMutation, saveSongsMutation]
+    [folders, songs, userId, queryClient]
   );
+
+  const saveProfileMutation = useMutation({
+    mutationFn: async (updated: UserProfile) => {
+      if (!userId) return updated;
+      await AsyncStorage.setItem(getProfileKey(userId), JSON.stringify(updated));
+      return updated;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['profile', userId] });
+    },
+  });
 
   const updateProfile = useCallback(
     (updates: Partial<UserProfile>) => {
@@ -286,165 +503,24 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
   const syncWithSupabase = useCallback(async () => {
-    console.log('[Sync] Starting Supabase sync...');
+    console.log('[Sync] Refreshing from Supabase...');
     setIsRefreshing(true);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.user) {
-        console.log('[Sync] No authenticated user, skipping sync');
-        setIsRefreshing(false);
-        return;
-      }
-      const userId = session.user.id;
-
-      const localSongs = [...songs];
-      const localFolders = [...folders];
-
-      const [songsResult, foldersResult] = await Promise.all([
-        supabase.from('songs').select('*').eq('user_id', userId),
-        supabase.from('folders').select('*').eq('user_id', userId),
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['songs', userId] }),
+        queryClient.invalidateQueries({ queryKey: ['folders', userId] }),
       ]);
-
-      if (songsResult.error) {
-        console.log('[Sync] Error fetching songs:', songsResult.error.message);
-        throw songsResult.error;
-      }
-      if (foldersResult.error) {
-        console.log('[Sync] Error fetching folders:', foldersResult.error.message);
-        throw foldersResult.error;
-      }
-
-      const remoteSongs = (songsResult.data ?? []) as Array<{
-        id: string;
-        user_id: string;
-        title: string;
-        artist: string;
-        source_instrument: string;
-        lines: LyricLine[];
-        folder_ids: string[];
-        is_public: boolean;
-        created_at: string;
-        updated_at: string;
-      }>;
-      const remoteFolders = (foldersResult.data ?? []) as Array<{
-        id: string;
-        user_id: string;
-        name: string;
-        is_public: boolean;
-        created_at: string;
-      }>;
-
-      console.log('[Sync] Remote songs:', remoteSongs.length, 'Remote folders:', remoteFolders.length);
-      console.log('[Sync] Local songs:', localSongs.length, 'Local folders:', localFolders.length);
-
-      const remoteSongIds = new Set(remoteSongs.map((s) => s.id));
-      const remoteFolderIds = new Set(remoteFolders.map((f) => f.id));
-
-      const songsToUpload = localSongs.filter((s) => !remoteSongIds.has(s.id));
-      const foldersToUpload = localFolders.filter((f) => !remoteFolderIds.has(f.id));
-
-      if (foldersToUpload.length > 0) {
-        console.log('[Sync] Uploading', foldersToUpload.length, 'folders');
-        const { error } = await supabase.from('folders').upsert(
-          foldersToUpload.map((f) => ({
-            id: f.id,
-            user_id: userId,
-            name: f.name,
-            is_public: f.isPublic,
-            created_at: new Date(f.createdAt).toISOString(),
-          }))
-        );
-        if (error) console.log('[Sync] Folder upload error:', error.message);
-      }
-
-      if (songsToUpload.length > 0) {
-        console.log('[Sync] Uploading', songsToUpload.length, 'songs');
-        const { error } = await supabase.from('songs').upsert(
-          songsToUpload.map((s) => ({
-            id: s.id,
-            user_id: userId,
-            title: s.title,
-            artist: s.artist,
-            source_instrument: s.sourceInstrument,
-            lines: s.lines,
-            folder_ids: s.folderIds,
-            is_public: s.isPublic,
-            created_at: new Date(s.createdAt).toISOString(),
-            updated_at: new Date(s.updatedAt).toISOString(),
-          }))
-        );
-        if (error) console.log('[Sync] Song upload error:', error.message);
-      }
-
-      const localSongIds = new Set(localSongs.map((s) => s.id));
-      const localFolderIdSet = new Set(localFolders.map((f) => f.id));
-
-      const newRemoteSongs = remoteSongs.filter((s) => !localSongIds.has(s.id));
-      const newRemoteFolders = remoteFolders.filter((f) => !localFolderIdSet.has(f.id));
-
-      const existingRemoteSongs = remoteSongs.filter((s) => localSongIds.has(s.id));
-
-      let mergedSongs = [...localSongs];
-
-      for (const rs of existingRemoteSongs) {
-        const localIdx = mergedSongs.findIndex((s) => s.id === rs.id);
-        if (localIdx !== -1) {
-          const remoteUpdated = new Date(rs.updated_at).getTime();
-          if (remoteUpdated > mergedSongs[localIdx].updatedAt) {
-            mergedSongs[localIdx] = {
-              id: rs.id,
-              title: rs.title,
-              artist: rs.artist,
-              sourceInstrument: rs.source_instrument,
-              lines: rs.lines,
-              folderIds: rs.folder_ids ?? [],
-              isPublic: rs.is_public,
-              createdAt: new Date(rs.created_at).getTime(),
-              updatedAt: remoteUpdated,
-            };
-          }
-        }
-      }
-
-      for (const rs of newRemoteSongs) {
-        mergedSongs.push({
-          id: rs.id,
-          title: rs.title,
-          artist: rs.artist,
-          sourceInstrument: rs.source_instrument,
-          lines: rs.lines,
-          folderIds: rs.folder_ids ?? [],
-          isPublic: rs.is_public,
-          createdAt: new Date(rs.created_at).getTime(),
-          updatedAt: new Date(rs.updated_at).getTime(),
-        });
-      }
-
-      let mergedFolders = [...localFolders];
-      for (const rf of newRemoteFolders) {
-        mergedFolders.push({
-          id: rf.id,
-          name: rf.name,
-          isPublic: rf.is_public,
-          createdAt: new Date(rf.created_at).getTime(),
-        });
-      }
-
-      mergedSongs.sort((a, b) => b.createdAt - a.createdAt);
-      mergedFolders.sort((a, b) => b.createdAt - a.createdAt);
-
-      setSongs(mergedSongs);
-      setFolders(mergedFolders);
-      await AsyncStorage.setItem(getSongsKey(userId), JSON.stringify(mergedSongs));
-      await AsyncStorage.setItem(getFoldersKey(userId), JSON.stringify(mergedFolders));
-
-      console.log('[Sync] Sync complete. Songs:', mergedSongs.length, 'Folders:', mergedFolders.length);
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ['songs', userId] }),
+        queryClient.refetchQueries({ queryKey: ['folders', userId] }),
+      ]);
+      console.log('[Sync] Refresh complete');
     } catch (err) {
-      console.log('[Sync] Sync error:', err);
+      console.log('[Sync] Refresh error:', err);
     } finally {
       setIsRefreshing(false);
     }
-  }, [songs, folders]);
+  }, [userId, queryClient]);
 
   return useMemo(() => ({
     songs,
