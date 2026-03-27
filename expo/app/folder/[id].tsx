@@ -14,6 +14,7 @@ import { Trash2, FolderOpen, Plus, Music, Pencil } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import Colors from '@/constants/colors';
 import { useSongs } from '@/hooks/useSongsContext';
+import { useLanguage } from '@/hooks/useLanguageContext';
 import { SongCard } from '@/components/SongCard';
 import { Song } from '@/types/music';
 
@@ -21,6 +22,7 @@ export default function FolderViewScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { folders, songs, deleteFolder } = useSongs();
+  const { t } = useLanguage();
 
   const folder = useMemo(() => folders.find((f) => f.id === id), [folders, id]);
   const folderSongs = useMemo(() => songs.filter((s) => s.folderIds.includes(id ?? '')), [songs, id]);
@@ -92,20 +94,20 @@ export default function FolderViewScreen() {
     };
 
     if (Platform.OS === 'web') {
-      if (confirm('Delete this folder? Songs will be unassigned but not deleted.')) {
+      if (confirm(t.deleteFolderMessage.replace('{name}', folder.name))) {
         doDelete();
       }
     } else {
       Alert.alert(
-        'Delete Folder',
-        `Delete "${folder.name}"? Songs will be unassigned but not deleted.`,
+        t.deleteFolder,
+        t.deleteFolderMessage.replace('{name}', folder.name),
         [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Delete', style: 'destructive', onPress: doDelete },
+          { text: t.cancel, style: 'cancel' },
+          { text: t.delete, style: 'destructive', onPress: doDelete },
         ]
       );
     }
-  }, [folder, deleteFolder, router]);
+  }, [folder, deleteFolder, router, t.cancel, t.delete, t.deleteFolder, t.deleteFolderMessage]);
 
   const renderSong = useCallback(
     ({ item }: { item: Song }) => (
@@ -117,10 +119,10 @@ export default function FolderViewScreen() {
   if (!folder) {
     return (
       <View style={styles.emptyContainer}>
-        <Stack.Screen options={{ title: 'Folder' }} />
-        <Text style={styles.emptyText}>Folder not found</Text>
+        <Stack.Screen options={{ title: t.folder }} />
+        <Text style={styles.emptyText}>{t.folderNotFound}</Text>
         <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Text style={styles.backButtonText}>Go Back</Text>
+          <Text style={styles.backButtonText}>{t.goBack}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -141,7 +143,7 @@ export default function FolderViewScreen() {
         </View>
         <Text style={styles.folderName}>{folder.name}</Text>
         <Text style={styles.songCount}>
-          {folderSongs.length} {folderSongs.length === 1 ? 'song' : 'songs'}
+          {folderSongs.length} {folderSongs.length === 1 ? t.song : t.songPlural}
         </Text>
       </View>
 
@@ -153,7 +155,7 @@ export default function FolderViewScreen() {
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
           <View style={styles.emptyListContainer}>
-            <Text style={styles.emptyListText}>No songs in this folder</Text>
+            <Text style={styles.emptyListText}>{t.noSongsInFolder}</Text>
           </View>
         }
       />
@@ -188,7 +190,7 @@ export default function FolderViewScreen() {
               <View style={[styles.fabMenuIcon, { backgroundColor: Colors.primaryMuted }]}>
                 <Music color={Colors.primary} size={18} />
               </View>
-              <Text style={styles.fabMenuLabel}>Add Song</Text>
+              <Text style={styles.fabMenuLabel}>{t.addSong}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.fabMenuItem}
@@ -198,7 +200,7 @@ export default function FolderViewScreen() {
               <View style={[styles.fabMenuIcon, { backgroundColor: Colors.accentMuted }]}>
                 <FolderOpen color={Colors.accent} size={18} />
               </View>
-              <Text style={styles.fabMenuLabel}>Add Folder</Text>
+              <Text style={styles.fabMenuLabel}>{t.addFolder}</Text>
             </TouchableOpacity>
           </Animated.View>
         </TouchableOpacity>
@@ -234,7 +236,7 @@ export default function FolderViewScreen() {
             testID="edit-folder-btn"
           >
             <Pencil color={Colors.accent} size={18} />
-            <Text style={styles.editButtonText}>Edit</Text>
+            <Text style={styles.editButtonText}>{t.edit}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.deleteButton}
@@ -243,7 +245,7 @@ export default function FolderViewScreen() {
             testID="delete-folder-btn"
           >
             <Trash2 color={Colors.error} size={18} />
-            <Text style={styles.deleteButtonText}>Delete</Text>
+            <Text style={styles.deleteButtonText}>{t.delete}</Text>
           </TouchableOpacity>
         </View>
       </View>

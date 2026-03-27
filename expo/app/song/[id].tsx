@@ -16,6 +16,7 @@ import Colors from '@/constants/colors';
 import { INSTRUMENTS } from '@/constants/instruments';
 import { getInstrument } from '@/constants/instruments';
 import { useSongs } from '@/hooks/useSongsContext';
+import { useLanguage } from '@/hooks/useLanguageContext';
 import { transposeChord } from '@/utils/transposition';
 
 const CHAR_WIDTH = 8.4;
@@ -30,6 +31,7 @@ export default function SongViewerScreen() {
   const { id, fromBubblemap, folderId } = useLocalSearchParams<{ id: string; fromBubblemap?: string; folderId?: string }>();
   const router = useRouter();
   const { songs, folders, deleteSong } = useSongs();
+  const { t } = useLanguage();
 
   const isFromBubblemap = fromBubblemap === 'true' && !!folderId;
   const currentFolder = useMemo(() => {
@@ -114,20 +116,20 @@ export default function SongViewerScreen() {
     };
 
     if (Platform.OS === 'web') {
-      if (confirm('Are you sure you want to delete this song?')) {
+      if (confirm(t.deleteSongMessage.replace('{title}', song.title))) {
         doDelete();
       }
     } else {
       Alert.alert(
-        'Delete Song',
-        `Are you sure you want to delete "${song.title}"?`,
+        t.deleteSongTitle,
+        t.deleteSongMessage.replace('{title}', song.title),
         [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Delete', style: 'destructive', onPress: doDelete },
+          { text: t.cancel, style: 'cancel' },
+          { text: t.delete, style: 'destructive', onPress: doDelete },
         ]
       );
     }
-  }, [song, deleteSong, router]);
+  }, [song, deleteSong, router, t.delete, t.cancel, t.deleteSongTitle, t.deleteSongMessage]);
 
   const handleEdit = useCallback(() => {
     if (!song) return;
@@ -146,10 +148,10 @@ export default function SongViewerScreen() {
   if (!song) {
     return (
       <View style={styles.emptyContainer}>
-        <Stack.Screen options={{ title: 'Song' }} />
-        <Text style={styles.emptyText}>Song not found</Text>
+        <Stack.Screen options={{ title: t.song }} />
+        <Text style={styles.emptyText}>{t.songNotFound}</Text>
         <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Text style={styles.backButtonText}>Go Back</Text>
+          <Text style={styles.backButtonText}>{t.goBack}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -168,7 +170,7 @@ export default function SongViewerScreen() {
       />
 
       <View style={styles.instrumentBar}>
-        <Text style={styles.instrumentLabel}>Viewing as</Text>
+        <Text style={styles.instrumentLabel}>{t.viewingAs}</Text>
         <TouchableOpacity
           style={styles.instrumentDropdown}
           onPress={() => setShowInstrumentModal(true)}
@@ -183,7 +185,7 @@ export default function SongViewerScreen() {
       {isTransposed && (
         <View style={styles.transposeNotice}>
           <Text style={styles.transposeText}>
-            Transposed from {sourceInst.shortName} to {viewInstrumentObj.shortName}
+            {t.transposedFrom} {sourceInst.shortName} {t.to} {viewInstrumentObj.shortName}
           </Text>
         </View>
       )}
@@ -221,7 +223,7 @@ export default function SongViewerScreen() {
 
         {transposedLines.length === 0 && (
           <View style={styles.noContent}>
-            <Text style={styles.noContentText}>No content yet</Text>
+            <Text style={styles.noContentText}>{t.noContent}</Text>
           </View>
         )}
       </ScrollView>
@@ -268,7 +270,7 @@ export default function SongViewerScreen() {
               testID="delete-song-btn"
             >
               <Trash2 color={Colors.error} size={18} />
-              <Text style={styles.deleteButtonText}>Delete</Text>
+              <Text style={styles.deleteButtonText}>{t.delete}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -278,7 +280,7 @@ export default function SongViewerScreen() {
               testID="edit-song-btn"
             >
               <Pencil color={Colors.white} size={18} />
-              <Text style={styles.editButtonText}>Edit</Text>
+              <Text style={styles.editButtonText}>{t.edit}</Text>
             </TouchableOpacity>
           </>
         )}
@@ -292,7 +294,7 @@ export default function SongViewerScreen() {
       >
         <View style={styles.modalContainer}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>View as Instrument</Text>
+            <Text style={styles.modalTitle}>{t.viewAsInstrument}</Text>
             <TouchableOpacity
               onPress={() => setShowInstrumentModal(false)}
               hitSlop={8}
@@ -328,7 +330,7 @@ export default function SongViewerScreen() {
                         </Text>
                         {isSource && (
                           <View style={styles.originalBadge}>
-                            <Text style={styles.originalBadgeText}>Original</Text>
+                            <Text style={styles.originalBadgeText}>{t.original}</Text>
                           </View>
                         )}
                       </View>

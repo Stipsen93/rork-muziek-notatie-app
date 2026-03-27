@@ -5,6 +5,7 @@ import Colors from '@/constants/colors';
 import { Song } from '@/types/music';
 import { getInstrument } from '@/constants/instruments';
 import { formatDate } from '@/utils/helpers';
+import { useLanguage } from '@/hooks/useLanguageContext';
 
 interface SongCardProps {
   song: Song;
@@ -16,6 +17,7 @@ interface SongCardProps {
 
 function SongCardInner({ song, onPress, showFolder, folderName, subtitle }: SongCardProps) {
   const instrument = getInstrument(song.sourceInstrument);
+  const { t } = useLanguage();
   const lineCount = song.lines.filter((l) => l.text.trim()).length;
   const chordCount = song.lines.reduce((acc, l) => acc + l.chords.length, 0);
 
@@ -37,9 +39,9 @@ function SongCardInner({ song, onPress, showFolder, folderName, subtitle }: Song
         <View style={styles.meta}>
           <Text style={styles.metaText}>{instrument.shortName}</Text>
           <View style={styles.dot} />
-          <Text style={styles.metaText}>{lineCount} lines</Text>
+          <Text style={styles.metaText}>{lineCount} {t.lines}</Text>
           <View style={styles.dot} />
-          <Text style={styles.metaText}>{chordCount} chords</Text>
+          <Text style={styles.metaText}>{chordCount} {t.chords}</Text>
           {showFolder && folderName ? (
             <>
               <View style={styles.dot} />

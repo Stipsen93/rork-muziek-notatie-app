@@ -38,6 +38,7 @@ import { ActivityIndicator, Alert } from 'react-native';
 import Colors from '@/constants/colors';
 import { INSTRUMENTS } from '@/constants/instruments';
 import { useSongs } from '@/hooks/useSongsContext';
+import { useLanguage } from '@/hooks/useLanguageContext';
 import { generateId } from '@/utils/helpers';
 import { Song } from '@/types/music';
 import { scanSheetMusic, ScanResult } from '@/utils/gemini';
@@ -221,6 +222,7 @@ export default function AddSongScreen() {
   const router = useRouter();
   const { editId, folderId: paramFolderId } = useLocalSearchParams<{ editId?: string; folderId?: string }>();
   const { addSong, updateSong, songs, folders, profile } = useSongs();
+  const { t } = useLanguage();
 
   const editingSong = useMemo(() => {
     if (!editId) return null;
@@ -548,7 +550,7 @@ export default function AddSongScreen() {
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert('Permission needed', 'Camera permission is required to scan sheet music.');
+        Alert.alert(t.permissionNeeded, t.cameraPermissionRequired);
         return;
       }
       const result = await ImagePicker.launchCameraAsync({
@@ -568,11 +570,11 @@ export default function AddSongScreen() {
       }
     } catch (error) {
       console.error('[AddSong] Scan camera error:', error);
-      Alert.alert('Scan failed', 'Could not analyze the image. Please try again with a clearer photo.');
+      Alert.alert(t.scanFailed, t.scanFailedMessage);
     } finally {
       setIsScanning(false);
     }
-  }, [applyScanResult]);
+  }, [applyScanResult, t.permissionNeeded, t.cameraPermissionRequired, t.scanFailed, t.scanFailedMessage]);
 
   const handleScanFromGallery = useCallback(async () => {
     setShowScanModal(false);
@@ -594,11 +596,11 @@ export default function AddSongScreen() {
       }
     } catch (error) {
       console.error('[AddSong] Scan gallery error:', error);
-      Alert.alert('Scan failed', 'Could not analyze the image. Please try again with a clearer photo.');
+      Alert.alert(t.scanFailed, t.scanFailedMessage);
     } finally {
       setIsScanning(false);
     }
-  }, [applyScanResult]);
+  }, [applyScanResult, t.scanFailed, t.scanFailedMessage]);
 
   const canSave = title.trim().length > 0 && selectedInstrument !== null;
 
@@ -741,7 +743,7 @@ export default function AddSongScreen() {
     >
       <Stack.Screen
         options={{
-          title: editingSong ? 'Edit Song' : 'New Song',
+          title: editingSong ? t.editSong : t.newSong,
           headerLeft: () => (
             <TouchableOpacity onPress={() => router.back()} hitSlop={8}>
               <X color={Colors.textSecondary} size={22} />
@@ -750,7 +752,7 @@ export default function AddSongScreen() {
           headerRight: () => (
             <TouchableOpacity onPress={handleSave} disabled={!canSave} hitSlop={8}>
               <Text style={[styles.saveButton, !canSave && styles.saveButtonDisabled]}>
-                {editingSong ? 'Update' : 'Save'}
+                {editingSong ? t.update : t.save}
               </Text>
             </TouchableOpacity>
           ),
@@ -768,7 +770,7 @@ export default function AddSongScreen() {
         automaticallyAdjustKeyboardInsets
       >
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Zichtbaarheid</Text>
+          <Text style={styles.sectionLabel}>{t.visibility}</Text>
           <TouchableOpacity
             style={[styles.visibilityToggle, isPublic && styles.visibilityTogglePublic]}
             onPress={() => {
@@ -786,18 +788,18 @@ export default function AddSongScreen() {
               <Lock color={Colors.textMuted} size={18} />
             )}
             <Text style={[styles.visibilityText, isPublic && styles.visibilityTextPublic]}>
-              {isPublic ? 'Zichtbaar voor iedereen' : 'Alleen voor jou'}
+              {isPublic ? t.visibleToEveryone : t.onlyForYou}
             </Text>
           </TouchableOpacity>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Song Title</Text>
+          <Text style={styles.sectionLabel}>{t.songTitle}</Text>
           <View style={styles.inputContainer}>
             <Music2 color={Colors.textMuted} size={18} />
             <TextInput
               style={styles.textInput}
-              placeholder="Enter song name..."
+              placeholder={t.enterSongName}
               placeholderTextColor={Colors.textMuted}
               value={title}
               onChangeText={setTitle}
@@ -809,7 +811,7 @@ export default function AddSongScreen() {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Folder</Text>
+          <Text style={styles.sectionLabel}>{t.folder}</Text>
           <TouchableOpacity
             style={styles.dropdown}
             onPress={() => { clearSelection(); setShowFolderModal(true); }}
@@ -823,15 +825,15 @@ export default function AddSongScreen() {
               ]}
             >
               {selectedFolderIds.length > 0
-                ? folders.filter((f) => selectedFolderIds.includes(f.id)).map((f) => f.name).join(', ') || 'No folder'
-                : 'No folder (optional)'}
+                ? folders.filter((f) => selectedFolderIds.includes(f.id)).map((f) => f.name).join(', ') || t.noFolder
+                : t.noFolderOptional}
             </Text>
             <ChevronDown color={Colors.textMuted} size={20} />
           </TouchableOpacity>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Instrument</Text>
+          <Text style={styles.sectionLabel}>{t.instrument}</Text>
           <TouchableOpacity
             style={styles.dropdown}
             onPress={() => { clearSelection(); setShowInstrumentModal(true); }}
@@ -844,15 +846,15 @@ export default function AddSongScreen() {
                 !selectedInstrumentObj && styles.dropdownPlaceholder,
               ]}
             >
-              {selectedInstrumentObj ? selectedInstrumentObj.name : 'Select instrument...'}
+              {selectedInstrumentObj ? selectedInstrumentObj.name : t.selectInstrument}
             </Text>
             <ChevronDown color={Colors.textMuted} size={20} />
           </TouchableOpacity>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Key</Text>
-          <Text style={styles.sectionHint}>Tap to select · Long press for #, b and m</Text>
+          <Text style={styles.sectionLabel}>{t.key}</Text>
+          <Text style={styles.sectionHint}>{t.tapToSelect}</Text>
           <View style={styles.keysContainer}>
             {BASE_NOTES.map((note) => {
               const isSelected = selectedKey === note;
@@ -935,7 +937,7 @@ export default function AddSongScreen() {
 
         <View style={styles.section}>
           <View style={styles.scanRow}>
-            <Text style={styles.sectionLabel}>Lyrics</Text>
+            <Text style={styles.sectionLabel}>{t.lyrics}</Text>
             <TouchableOpacity
               style={styles.scanButton}
               onPress={() => setShowScanModal(true)}
@@ -948,7 +950,7 @@ export default function AddSongScreen() {
               ) : (
                 <>
                   <ScanLine size={16} color={Colors.white} />
-                  <Text style={styles.scanButtonText}>Scan</Text>
+                  <Text style={styles.scanButtonText}>{t.scan}</Text>
                 </>
               )}
             </TouchableOpacity>
@@ -978,7 +980,7 @@ export default function AddSongScreen() {
                   lyricsMode === 'with' && styles.toggleTextActive,
                 ]}
               >
-                With Lyrics
+                {t.withLyrics}
               </Text>
             </TouchableOpacity>
 
@@ -1006,7 +1008,7 @@ export default function AddSongScreen() {
                   lyricsMode === 'without' && styles.toggleTextActive,
                 ]}
               >
-                Without Lyrics
+                {t.withoutLyrics}
               </Text>
             </TouchableOpacity>
           </View>
@@ -1025,8 +1027,8 @@ export default function AddSongScreen() {
                   style={styles.lineInput}
                   placeholder={
                     lyricsLines.length === 0
-                      ? 'Type a line and press Enter...'
-                      : 'Next line...'
+                      ? t.typeLineAndEnter
+                      : t.nextLine
                   }
                   placeholderTextColor={Colors.textMuted}
                   value={currentInput}
@@ -1042,8 +1044,7 @@ export default function AddSongScreen() {
               {lyricsLines.length === 0 && (
                 <View style={styles.editorHint}>
                   <Text style={styles.editorHintText}>
-                    Type a lyric line and press Enter.{'\n'}
-                    Then tap + to add a chord.
+                    {t.typeLineHint}
                   </Text>
                 </View>
               )}
@@ -1064,14 +1065,13 @@ export default function AddSongScreen() {
                 activeOpacity={0.7}
               >
                 <Plus size={18} color={Colors.primary} />
-                <Text style={styles.addBarText}>Add Bar</Text>
+                <Text style={styles.addBarText}>{t.addBar}</Text>
               </TouchableOpacity>
 
               {chordOnlyLines.length === 0 && (
                 <View style={styles.editorHint}>
                   <Text style={styles.editorHintText}>
-                    Tap "Add Bar" to create a measure.{'\n'}
-                    Then tap + to add chords and drag to position them.
+                    {t.addBarHint}
                   </Text>
                 </View>
               )}
@@ -1096,7 +1096,7 @@ export default function AddSongScreen() {
           <View style={styles.chordPickerCard}>
             <View style={styles.chordPickerHeader}>
               <Text style={styles.chordPickerTitle}>
-                {selectedKey ? `Scale of ${selectedKey}` : 'Select chord'}
+                {selectedKey ? `${t.scaleOf} ${selectedKey}` : t.selectChord}
               </Text>
               <TouchableOpacity
                 onPress={() => setChordPicker(null)}
@@ -1119,7 +1119,7 @@ export default function AddSongScreen() {
             </View>
             {!selectedKey && (
               <Text style={styles.chordPickerHint}>
-                Select a key above for scale-based chords
+                {t.selectKeyHint}
               </Text>
             )}
           </View>
@@ -1134,7 +1134,7 @@ export default function AddSongScreen() {
       >
         <View style={styles.modalContainer}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Select Folder</Text>
+            <Text style={styles.modalTitle}>{t.selectFolder}</Text>
             <TouchableOpacity
               onPress={() => setShowFolderModal(false)}
               hitSlop={8}
@@ -1163,7 +1163,7 @@ export default function AddSongScreen() {
                   selectedFolderIds.length === 0 && styles.folderOptionTextSelected,
                 ]}
               >
-                No folder
+                {t.noFolder}
               </Text>
               {selectedFolderIds.length === 0 && <Check color={Colors.primary} size={20} />}
             </TouchableOpacity>
@@ -1215,9 +1215,9 @@ export default function AddSongScreen() {
           onPress={() => setShowScanModal(false)}
         >
           <View style={styles.scanModalCard}>
-            <Text style={styles.scanModalTitle}>Scan Sheet Music</Text>
+            <Text style={styles.scanModalTitle}>{t.scanSheetMusic}</Text>
             <Text style={styles.scanModalSubtitle}>
-              Take a photo or upload an image of sheet music. AI will extract the notes and lyrics.
+              {t.scanDescription}
             </Text>
             <View style={styles.scanModalButtons}>
               <TouchableOpacity
@@ -1228,7 +1228,7 @@ export default function AddSongScreen() {
                 <View style={styles.scanModalIconWrap}>
                   <Camera size={24} color={Colors.primary} />
                 </View>
-                <Text style={styles.scanModalOptionText}>Take Photo</Text>
+                <Text style={styles.scanModalOptionText}>{t.takePhoto}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.scanModalOption}
@@ -1238,7 +1238,7 @@ export default function AddSongScreen() {
                 <View style={styles.scanModalIconWrap}>
                   <ImageIcon size={24} color={Colors.primary} />
                 </View>
-                <Text style={styles.scanModalOptionText}>Upload Image</Text>
+                <Text style={styles.scanModalOptionText}>{t.chooseFromGallery}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1249,8 +1249,8 @@ export default function AddSongScreen() {
         <View style={styles.scanningOverlay}>
           <View style={styles.scanningCard}>
             <ActivityIndicator size="large" color={Colors.primary} />
-            <Text style={styles.scanningText}>Analyzing sheet music...</Text>
-            <Text style={styles.scanningSubtext}>This may take a few seconds</Text>
+            <Text style={styles.scanningText}>{t.scanSheetMusic}...</Text>
+            <Text style={styles.scanningSubtext}></Text>
           </View>
         </View>
       )}
@@ -1263,7 +1263,7 @@ export default function AddSongScreen() {
       >
         <View style={styles.modalContainer}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Select Instrument</Text>
+            <Text style={styles.modalTitle}>{t.instrument}</Text>
             <TouchableOpacity
               onPress={() => setShowInstrumentModal(false)}
               hitSlop={8}

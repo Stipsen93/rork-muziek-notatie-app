@@ -1,8 +1,11 @@
 import { Stack } from "expo-router";
 import React from "react";
 import Colors from "@/constants/colors";
+import { useLanguage } from "@/hooks/useLanguageContext";
 
 export default function ProfileLayout() {
+  const { t } = useLanguage();
+
   return (
     <Stack
       screenOptions={{
@@ -13,7 +16,7 @@ export default function ProfileLayout() {
     >
       <Stack.Screen
         name="index"
-        options={{ title: "Profile" }}
+        options={{ title: t.tabProfile }}
       />
     </Stack>
   );

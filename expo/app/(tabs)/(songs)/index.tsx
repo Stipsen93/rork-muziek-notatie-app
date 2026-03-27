@@ -18,6 +18,7 @@ import { Plus, Search, MusicIcon, FolderOpen, Music, ArrowLeft } from 'lucide-re
 import * as Haptics from 'expo-haptics';
 import Colors from '@/constants/colors';
 import { useSongs, useFilteredSongs } from '@/hooks/useSongsContext';
+import { useLanguage } from '@/hooks/useLanguageContext';
 import { SongCard } from '@/components/SongCard';
 import { Song, Folder } from '@/types/music';
 
@@ -329,6 +330,7 @@ export default function SongsScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
   const { isLoading, isRefreshing, folders, songs, getSongsInFolder, getUnfiledSongs, syncWithSupabase } = useSongs();
+  const { t } = useLanguage();
   const [search, setSearch] = useState('');
   const filteredSongs = useFilteredSongs(search);
   const [activeTab, setActiveTab] = useState<TabMode>('songs');
@@ -468,7 +470,7 @@ export default function SongsScreen() {
             </View>
             <View style={styles.folderContent}>
               <Text style={styles.folderName} numberOfLines={1}>{folder.name}</Text>
-              <Text style={styles.folderMeta}>{songCount} {songCount === 1 ? 'song' : 'songs'}</Text>
+              <Text style={styles.folderMeta}>{songCount} {songCount === 1 ? t.song : t.songPlural}</Text>
             </View>
           </TouchableOpacity>
         );
@@ -483,7 +485,7 @@ export default function SongsScreen() {
         />
       );
     },
-    [handleSongPress, handleFolderPress, getFolderNames, songs]
+    [handleSongPress, handleFolderPress, getFolderNames, songs, t.song, t.songPlural]
   );
 
   const renderEmpty = useCallback(
@@ -492,17 +494,17 @@ export default function SongsScreen() {
         <View style={styles.emptyIcon}>
           <MusicIcon color={Colors.textMuted} size={48} />
         </View>
-        <Text style={styles.emptyTitle}>No songs yet</Text>
+        <Text style={styles.emptyTitle}>{t.noSongsYet}</Text>
         <Text style={styles.emptyText}>
-          Add your first song and start placing chords above the lyrics
+          {t.addFirstSong}
         </Text>
         <TouchableOpacity style={styles.emptyButton} onPress={handleAddSong}>
           <Plus color={Colors.white} size={18} />
-          <Text style={styles.emptyButtonText}>Add Song</Text>
+          <Text style={styles.emptyButtonText}>{t.addSong}</Text>
         </TouchableOpacity>
       </View>
     ),
-    [handleAddSong]
+    [handleAddSong, t.noSongsYet, t.addFirstSong, t.addSong]
   );
 
   if (isLoading) {
@@ -524,7 +526,7 @@ export default function SongsScreen() {
           }}
           activeOpacity={0.7}
         >
-          <Text style={[styles.tabBtnText, activeTab === 'songs' && styles.tabBtnTextActive]}>Songs</Text>
+          <Text style={[styles.tabBtnText, activeTab === 'songs' && styles.tabBtnTextActive]}>{t.songs}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.tabBtn, activeTab === 'bubblemap' && styles.tabBtnActive]}
@@ -535,7 +537,7 @@ export default function SongsScreen() {
           }}
           activeOpacity={0.7}
         >
-          <Text style={[styles.tabBtnText, activeTab === 'bubblemap' && styles.tabBtnTextActive]}>Bubblemap</Text>
+          <Text style={[styles.tabBtnText, activeTab === 'bubblemap' && styles.tabBtnTextActive]}>{t.bubblemap}</Text>
         </TouchableOpacity>
       </View>
 
@@ -545,7 +547,7 @@ export default function SongsScreen() {
             <Search color={Colors.textMuted} size={18} />
             <TextInput
               style={styles.searchInput}
-              placeholder="Search songs..."
+              placeholder={t.searchSongs}
               placeholderTextColor={Colors.textMuted}
               value={search}
               onChangeText={setSearch}
@@ -600,7 +602,7 @@ export default function SongsScreen() {
                   <View style={[styles.fabMenuIcon, { backgroundColor: Colors.primaryMuted }]}>
                     <Music color={Colors.primary} size={18} />
                   </View>
-                  <Text style={styles.fabMenuLabel}>Add Song</Text>
+                  <Text style={styles.fabMenuLabel}>{t.addSong}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.fabMenuItem}
@@ -610,7 +612,7 @@ export default function SongsScreen() {
                   <View style={[styles.fabMenuIcon, { backgroundColor: Colors.accentMuted }]}>
                     <FolderOpen color={Colors.accent} size={18} />
                   </View>
-                  <Text style={styles.fabMenuLabel}>Add Folder</Text>
+                  <Text style={styles.fabMenuLabel}>{t.addFolder}</Text>
                 </TouchableOpacity>
               </Animated.View>
             </TouchableOpacity>
@@ -648,7 +650,7 @@ export default function SongsScreen() {
               onBubblePress={(id) => setBubblemapFolder(id)}
               showBack={false}
               onBack={() => {}}
-              emptyText="No folders yet. Create a folder to see it here."
+              emptyText={t.noSongsYet}
             />
           ) : (
             <BubbleView
@@ -656,7 +658,7 @@ export default function SongsScreen() {
               onBubblePress={(id) => router.push(`/song/${id}?fromBubblemap=true&folderId=${bubblemapFolder}`)}
               showBack
               onBack={() => setBubblemapFolder(null)}
-              emptyText="No songs in this folder."
+              emptyText={t.noSongsInFolder}
             />
           )}
 
@@ -690,7 +692,7 @@ export default function SongsScreen() {
                   <View style={[styles.fabMenuIcon, { backgroundColor: Colors.primaryMuted }]}>
                     <Music color={Colors.primary} size={18} />
                   </View>
-                  <Text style={styles.fabMenuLabel}>Add Song</Text>
+                  <Text style={styles.fabMenuLabel}>{t.addSong}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.fabMenuItem}
@@ -700,7 +702,7 @@ export default function SongsScreen() {
                   <View style={[styles.fabMenuIcon, { backgroundColor: Colors.accentMuted }]}>
                     <FolderOpen color={Colors.accent} size={18} />
                   </View>
-                  <Text style={styles.fabMenuLabel}>Add Folder</Text>
+                  <Text style={styles.fabMenuLabel}>{t.addFolder}</Text>
                 </TouchableOpacity>
               </Animated.View>
             </TouchableOpacity>

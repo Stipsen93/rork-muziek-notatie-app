@@ -26,6 +26,7 @@ import * as Haptics from 'expo-haptics';
 import Colors from '@/constants/colors';
 import { supabase } from '@/utils/supabase';
 import { useSongs } from '@/hooks/useSongsContext';
+import { useLanguage } from '@/hooks/useLanguageContext';
 import { Song, LyricLine } from '@/types/music';
 import { getInstrument } from '@/constants/instruments';
 
@@ -63,6 +64,7 @@ type SectionData = {
 export default function ExploreUserScreen() {
   const { id, username } = useLocalSearchParams<{ id: string; username: string }>();
   const { songs: localSongs, folders: localFolders, importSong, importSongs, importFolderWithSongs, deleteSong, deleteFolder, getSongsInFolder } = useSongs();
+  const { t } = useLanguage();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectionMode, setSelectionMode] = useState<boolean>(false);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
@@ -130,13 +132,13 @@ export default function ExploreUserScreen() {
     const unfiledSongs = remoteSongs.filter((s) => !folderSongIds.has(s.id));
     if (unfiledSongs.length > 0) {
       result.push({
-        title: 'Losse nummers',
+        title: t.looseSongs,
         data: unfiledSongs.map((s) => ({ kind: 'song' as const, data: s })),
       });
     }
 
     return result;
-  }, [remoteFolders, remoteSongs, expandedFolders]);
+  }, [remoteFolders, remoteSongs, expandedFolders, t.looseSongs]);
 
   const totalPublicSongs = remoteSongs.length;
   const totalPublicFolders = remoteFolders.length;
@@ -180,93 +182,93 @@ export default function ExploreUserScreen() {
 
     if (duplicate) {
       Alert.alert(
-        'Nummer al geïmporteerd',
-        `Je hebt "${rs.title}" al in je library. Wat wil je doen?`,
+        t.songAlreadyImported,
+        t.songAlreadyImportedMessage.replace('{title}', rs.title),
         [
           {
-            text: 'Importeer & verwijder oude',
+            text: t.importAndRemoveOld,
             onPress: () => {
               deleteSong(duplicate.id);
               importSong(remoteSongToLocal(rs));
-              Alert.alert('Gelukt', 'Oud nummer verwijderd en opnieuw geïmporteerd!');
+              Alert.alert(t.success, t.oldRemovedReimported);
             },
           },
           {
-            text: 'Importeer & behoud oude',
+            text: t.importAndKeepOld,
             onPress: () => {
               importSong(remoteSongToLocal(rs));
-              Alert.alert('Gelukt', 'Nummer toegevoegd aan je library!');
+              Alert.alert(t.success, t.addedToLibrary);
             },
           },
-          { text: 'Annuleer', style: 'cancel' },
+          { text: t.cancel, style: 'cancel' },
         ]
       );
       return;
     }
 
     Alert.alert(
-      'Importeer nummer',
-      `"${rs.title}" toevoegen aan je library?`,
+      t.importSong,
+      t.importSongMessage.replace('{title}', rs.title),
       [
-        { text: 'Annuleer', style: 'cancel' },
+        { text: t.cancel, style: 'cancel' },
         {
-          text: 'Importeer',
+          text: t.import_,
           onPress: () => {
             importSong(remoteSongToLocal(rs));
-            Alert.alert('Gelukt', 'Nummer toegevoegd aan je library!');
+            Alert.alert(t.success, t.addedToLibrary);
           },
         },
       ]
     );
-  }, [importSong, remoteSongToLocal, findDuplicateSong, deleteSong]);
+  }, [importSong, remoteSongToLocal, findDuplicateSong, deleteSong, t]);
 
   const handleImportFolder = useCallback((folder: RemoteFolder, folderSongs: RemoteSong[]) => {
     const duplicate = findDuplicateFolder(folder);
 
     if (duplicate) {
       Alert.alert(
-        'Map al geïmporteerd',
-        `Je hebt de map "${folder.name}" al in je library. Wat wil je doen?`,
+        t.folderAlreadyImported,
+        t.folderAlreadyImportedMessage.replace('{name}', folder.name),
         [
           {
-            text: 'Importeer & verwijder oude',
+            text: t.importAndRemoveOld,
             onPress: () => {
               deleteFolder(duplicate.folder.id);
               const localSongsToImport = folderSongs.map(remoteSongToLocal);
               importFolderWithSongs(folder.name, localSongsToImport);
-              Alert.alert('Gelukt', `Oude map verwijderd en "${folder.name}" opnieuw geïmporteerd!`);
+              Alert.alert(t.success, t.oldFolderRemovedReimported.replace('{name}', folder.name));
             },
           },
           {
-            text: 'Importeer & behoud oude',
+            text: t.importAndKeepOld,
             onPress: () => {
               const localSongsToImport = folderSongs.map(remoteSongToLocal);
               importFolderWithSongs(folder.name, localSongsToImport);
-              Alert.alert('Gelukt', `Map "${folder.name}" geïmporteerd!`);
+              Alert.alert(t.success, t.folderImported.replace('{name}', folder.name));
             },
           },
-          { text: 'Annuleer', style: 'cancel' },
+          { text: t.cancel, style: 'cancel' },
         ]
       );
       return;
     }
 
     Alert.alert(
-      'Importeer map',
-      `Map "${folder.name}" met ${folderSongs.length} nummers toevoegen?`,
+      t.importFolder,
+      t.importFolderMessage.replace('{name}', folder.name).replace('{count}', String(folderSongs.length)),
       [
-        { text: 'Annuleer', style: 'cancel' },
+        { text: t.cancel, style: 'cancel' },
         {
-          text: 'Importeer',
+          text: t.import_,
           onPress: () => {
             const localSongsToImport = folderSongs.map(remoteSongToLocal);
             importFolderWithSongs(folder.name, localSongsToImport);
-            Alert.alert('Gelukt', `Map "${folder.name}" geïmporteerd!`);
+            Alert.alert(t.success, t.folderImported.replace('{name}', folder.name));
           },
         },
       ]
     );
-  }, [importFolderWithSongs, remoteSongToLocal, findDuplicateFolder, deleteFolder]);
+  }, [importFolderWithSongs, remoteSongToLocal, findDuplicateFolder, deleteFolder, t]);
 
   const toggleFolder = useCallback((folderId: string) => {
     if (Platform.OS !== 'web') {
@@ -348,7 +350,7 @@ export default function ExploreUserScreen() {
             if (songsToImport.length > 0) {
               importSongs(songsToImport.map(remoteSongToLocal));
             }
-            Alert.alert('Gelukt', `${totalItems} item${totalItems > 1 ? 's' : ''} geïmporteerd!`);
+            Alert.alert(t.success, `${totalItems} ${t.importItems}`);
             cancelSelection();
           },
         },
@@ -499,7 +501,7 @@ export default function ExploreUserScreen() {
     <View style={styles.container}>
       <Stack.Screen
         options={{
-          title: username ?? 'Gebruiker',
+          title: username ?? t.user,
           headerRight: selectionMode
             ? () => (
                 <TouchableOpacity onPress={cancelSelection} style={styles.headerButton}>
@@ -514,13 +516,13 @@ export default function ExploreUserScreen() {
         <View style={styles.avatarLarge}>
           <User color={Colors.primary} size={32} />
         </View>
-        <Text style={styles.profileUsername}>{username ?? 'Gebruiker'}</Text>
+        <Text style={styles.profileUsername}>{username ?? t.user}</Text>
         <Text style={styles.profileStats}>
           {totalPublicFolders} map{totalPublicFolders !== 1 ? 'pen' : ''} · {totalPublicSongs} nummer{totalPublicSongs !== 1 ? 's' : ''}
         </Text>
         <View style={styles.publicBadge}>
           <Lock color={Colors.textMuted} size={10} />
-          <Text style={styles.publicBadgeText}>Alleen publieke items zichtbaar</Text>
+          <Text style={styles.publicBadgeText}>{t.onlyPublicVisible}</Text>
         </View>
       </View>
 
@@ -532,7 +534,7 @@ export default function ExploreUserScreen() {
         <View style={styles.emptyContainer}>
           <Music color={Colors.textMuted} size={40} />
           <Text style={styles.emptyText}>
-            Deze gebruiker heeft nog geen publieke nummers
+            {t.noPublicSongs}
           </Text>
         </View>
       ) : (
@@ -546,7 +548,7 @@ export default function ExploreUserScreen() {
           stickySectionHeadersEnabled={false}
           ListHeaderComponent={
             <Text style={styles.listHint}>
-              Tik op map om te openen · Lang indrukken voor meerdere selectie
+              {t.tapFolderHint}
             </Text>
           }
         />
@@ -555,7 +557,7 @@ export default function ExploreUserScreen() {
       {selectionMode && selectedIds.size > 0 && (
         <View style={styles.selectionBar}>
           <Text style={styles.selectionText}>
-            {selectedIds.size} geselecteerd
+            {selectedIds.size} {t.selected}
           </Text>
           <TouchableOpacity
             style={styles.importSelectedButton}
@@ -563,7 +565,7 @@ export default function ExploreUserScreen() {
             activeOpacity={0.7}
           >
             <Download color={Colors.white} size={18} />
-            <Text style={styles.importSelectedText}>Importeer</Text>
+            <Text style={styles.importSelectedText}>{t.import_}</Text>
           </TouchableOpacity>
         </View>
       )}

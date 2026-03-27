@@ -5,6 +5,7 @@ import React, { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { AuthProvider, useAuth } from "@/hooks/useAuthContext";
 import { SongsProvider } from "@/hooks/useSongsContext";
+import { LanguageProvider } from "@/hooks/useLanguageContext";
 import Colors from "@/constants/colors";
 
 void SplashScreen.preventAutoHideAsync();
@@ -44,6 +45,7 @@ function RootLayoutNav() {
       <Stack.Screen name="song/[id]" options={{ title: "Song" }} />
       <Stack.Screen name="folder/[id]" options={{ title: "Folder" }} />
       <Stack.Screen name="explore-user/[id]" options={{ title: "User" }} />
+      <Stack.Screen name="language" options={{ title: "Language", presentation: "modal" }} />
     </Stack>
   );
 }
@@ -56,11 +58,13 @@ export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
       <GestureHandlerRootView style={{ flex: 1 }}>
-        <AuthProvider>
-          <SongsProvider>
-            <RootLayoutNav />
-          </SongsProvider>
-        </AuthProvider>
+        <LanguageProvider>
+          <AuthProvider>
+            <SongsProvider>
+              <RootLayoutNav />
+            </SongsProvider>
+          </AuthProvider>
+        </LanguageProvider>
       </GestureHandlerRootView>
     </QueryClientProvider>
   );

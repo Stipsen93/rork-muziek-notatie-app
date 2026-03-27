@@ -16,12 +16,14 @@ import { Stack } from 'expo-router';
 import { Eye, EyeOff, Music2, UserPlus, LogIn } from 'lucide-react-native';
 import { useAuth } from '@/hooks/useAuthContext';
 import Colors from '@/constants/colors';
+import { useLanguage } from '@/hooks/useLanguageContext';
 import * as Haptics from 'expo-haptics';
 
 type AuthMode = 'login' | 'register';
 
 export default function AuthScreen() {
   const { signUp, signIn, signUpLoading, signInLoading } = useAuth();
+  const { t } = useLanguage();
   const [mode, setMode] = useState<AuthMode>('login');
   const [username, setUsername] = useState<string>('');
   const [firstName, setFirstName] = useState<string>('');
@@ -80,22 +82,22 @@ export default function AuthScreen() {
     const newErrors: Record<string, string> = {};
 
     if (mode === 'register') {
-      if (!username.trim()) newErrors.username = 'Gebruikersnaam is verplicht';
-      else if (username.trim().length < 3) newErrors.username = 'Minimaal 3 tekens';
-      if (!firstName.trim()) newErrors.firstName = 'Voornaam is verplicht';
-      if (!lastName.trim()) newErrors.lastName = 'Achternaam is verplicht';
-      if (!confirmPassword) newErrors.confirmPassword = 'Bevestig je wachtwoord';
-      else if (password !== confirmPassword) newErrors.confirmPassword = 'Wachtwoorden komen niet overeen';
+      if (!username.trim()) newErrors.username = t.usernameRequired;
+      else if (username.trim().length < 3) newErrors.username = t.usernameMinLength;
+      if (!firstName.trim()) newErrors.firstName = t.firstNameRequired;
+      if (!lastName.trim()) newErrors.lastName = t.lastNameRequired;
+      if (!confirmPassword) newErrors.confirmPassword = t.confirmPasswordRequired;
+      else if (password !== confirmPassword) newErrors.confirmPassword = t.passwordsDontMatch;
     }
 
-    if (!email.trim()) newErrors.email = 'E-mailadres is verplicht';
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) newErrors.email = 'Ongeldig e-mailadres';
-    if (!password) newErrors.password = 'Wachtwoord is verplicht';
-    else if (password.length < 6) newErrors.password = 'Minimaal 6 tekens';
+    if (!email.trim()) newErrors.email = t.emailRequired;
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) newErrors.email = t.invalidEmail;
+    if (!password) newErrors.password = t.passwordRequired;
+    else if (password.length < 6) newErrors.password = t.passwordMinLength;
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
-  }, [mode, username, firstName, lastName, email, password, confirmPassword]);
+  }, [mode, username, firstName, lastName, email, password, confirmPassword, t]);
 
   const handleSubmit = useCallback(async () => {
     if (!validate()) {
@@ -113,11 +115,11 @@ export default function AuthScreen() {
       }
     } catch (error: unknown) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      const message = error instanceof Error ? error.message : 'Er is iets misgegaan';
-      Alert.alert('Fout', message);
+      const message = error instanceof Error ? error.message : t.somethingWentWrong;
+      Alert.alert(t.error, message);
       console.log('[Auth] Submit error:', error);
     }
-  }, [mode, email, password, username, firstName, lastName, validate, signUp, signIn]);
+  }, [mode, email, password, username, firstName, lastName, validate, signUp, signIn, t.error, t.somethingWentWrong]);
 
   const renderInput = (
     label: string,
@@ -201,7 +203,7 @@ export default function AuthScreen() {
             </View>
             <Text style={styles.appName}>Issimo</Text>
             <Text style={styles.tagline}>
-              {mode === 'login' ? 'Welkom terug' : 'Maak een account'}
+              {mode === 'login' ? t.welcomeBack : t.createAccount}
             </Text>
           </View>
 
@@ -213,7 +215,7 @@ export default function AuthScreen() {
             >
               <LogIn size={16} color={mode === 'login' ? Colors.primary : Colors.textMuted} />
               <Text style={[styles.tabText, mode === 'login' && styles.tabTextActive]}>
-                Inloggen
+                {t.login}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -223,7 +225,7 @@ export default function AuthScreen() {
             >
               <UserPlus size={16} color={mode === 'register' ? Colors.primary : Colors.textMuted} />
               <Text style={[styles.tabText, mode === 'register' && styles.tabTextActive]}>
-                Registreren
+                {t.register}
               </Text>
             </TouchableOpacity>
           </View>
@@ -236,22 +238,22 @@ export default function AuthScreen() {
           >
             {mode === 'register' && (
               <>
-                {renderInput('Gebruikersnaam', username, setUsername, {
-                  placeholder: 'bijv. muzikant123',
+                {renderInput(t.username, username, setUsername, {
+                  placeholder: t.usernamePlaceholder,
                   errorKey: 'username',
                   onSubmitEditing: () => firstNameRef.current?.focus(),
                   testID: 'input-username',
                 })}
-                {renderInput('Voornaam', firstName, setFirstName, {
-                  placeholder: 'Je voornaam',
+                {renderInput(t.firstName, firstName, setFirstName, {
+                  placeholder: t.firstNamePlaceholder,
                   errorKey: 'firstName',
                   autoCapitalize: 'words',
                   ref: firstNameRef,
                   onSubmitEditing: () => lastNameRef.current?.focus(),
                   testID: 'input-firstname',
                 })}
-                {renderInput('Achternaam', lastName, setLastName, {
-                  placeholder: 'Je achternaam',
+                {renderInput(t.lastName, lastName, setLastName, {
+                  placeholder: t.lastNamePlaceholder,
                   errorKey: 'lastName',
                   autoCapitalize: 'words',
                   ref: lastNameRef,
@@ -261,8 +263,8 @@ export default function AuthScreen() {
               </>
             )}
 
-            {renderInput('E-mailadres', email, setEmail, {
-              placeholder: 'je@email.com',
+            {renderInput(t.email, email, setEmail, {
+              placeholder: t.emailPlaceholder,
               errorKey: 'email',
               keyboardType: 'email-address',
               ref: emailRef,
@@ -270,7 +272,7 @@ export default function AuthScreen() {
               testID: 'input-email',
             })}
 
-            {renderInput('Wachtwoord', password, setPassword, {
+            {renderInput(t.password, password, setPassword, {
               placeholder: '••••••••',
               errorKey: 'password',
               secureTextEntry: true,
@@ -287,7 +289,7 @@ export default function AuthScreen() {
             })}
 
             {mode === 'register' &&
-              renderInput('Wachtwoord herhalen', confirmPassword, setConfirmPassword, {
+              renderInput(t.confirmPassword, confirmPassword, setConfirmPassword, {
                 placeholder: '••••••••',
                 errorKey: 'confirmPassword',
                 secureTextEntry: true,
@@ -311,7 +313,7 @@ export default function AuthScreen() {
                 <ActivityIndicator color={Colors.white} size="small" />
               ) : (
                 <Text style={styles.submitText}>
-                  {mode === 'login' ? 'Inloggen' : 'Account aanmaken'}
+                  {mode === 'login' ? t.loginButton : t.createAccountButton}
                 </Text>
               )}
             </TouchableOpacity>
@@ -319,14 +321,14 @@ export default function AuthScreen() {
             <View style={styles.switchRow}>
               <Text style={styles.switchText}>
                 {mode === 'login'
-                  ? 'Nog geen account?'
-                  : 'Heb je al een account?'}
+                  ? t.noAccountYet
+                  : t.alreadyHaveAccount}
               </Text>
               <TouchableOpacity
                 onPress={() => switchMode(mode === 'login' ? 'register' : 'login')}
               >
                 <Text style={styles.switchLink}>
-                  {mode === 'login' ? 'Registreer hier' : 'Log hier in'}
+                  {mode === 'login' ? t.registerHere : t.loginHere}
                 </Text>
               </TouchableOpacity>
             </View>

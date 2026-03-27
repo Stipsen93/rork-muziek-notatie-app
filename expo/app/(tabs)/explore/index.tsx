@@ -19,6 +19,7 @@ import { supabase } from '@/utils/supabase';
 import { getInstrument } from '@/constants/instruments';
 import { useAuth } from '@/hooks/useAuthContext';
 import { useSongs } from '@/hooks/useSongsContext';
+import { useLanguage } from '@/hooks/useLanguageContext';
 import { Song, LyricLine } from '@/types/music';
 
 type TabKey = 'songs' | 'accounts';
@@ -46,6 +47,7 @@ export default function ExploreScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { importSong, songs: localSongs, deleteSong } = useSongs();
+  const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<TabKey>('songs');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -195,45 +197,45 @@ export default function ExploreScreen() {
 
     if (duplicate) {
       Alert.alert(
-        'Nummer al geïmporteerd',
-        `Je hebt "${song.title}" al in je library. Wat wil je doen?`,
+        t.songAlreadyImported,
+        t.songAlreadyImportedMessage.replace('{title}', song.title),
         [
           {
-            text: 'Importeer & verwijder oude',
+            text: t.importAndRemoveOld,
             onPress: () => {
               deleteSong(duplicate.id);
               importSong(makeSong());
-              Alert.alert('Gelukt', 'Oud nummer verwijderd en opnieuw geïmporteerd!');
+              Alert.alert(t.success, t.oldRemovedReimported);
             },
           },
           {
-            text: 'Importeer & behoud oude',
+            text: t.importAndKeepOld,
             onPress: () => {
               importSong(makeSong());
-              Alert.alert('Gelukt', 'Nummer toegevoegd aan je library!');
+              Alert.alert(t.success, t.addedToLibrary);
             },
           },
-          { text: 'Annuleer', style: 'cancel' },
+          { text: t.cancel, style: 'cancel' },
         ]
       );
       return;
     }
 
     Alert.alert(
-      'Importeer nummer',
-      `"${song.title}" van ${song.artist} toevoegen aan je library?`,
+      t.importSong,
+      t.importSongMessage.replace('{title}', song.title),
       [
-        { text: 'Annuleer', style: 'cancel' },
+        { text: t.cancel, style: 'cancel' },
         {
-          text: 'Importeer',
+          text: t.import_,
           onPress: () => {
             importSong(makeSong());
-            Alert.alert('Gelukt', 'Nummer toegevoegd aan je library!');
+            Alert.alert(t.success, t.addedToLibrary);
           },
         },
       ]
     );
-  }, [importSong, findDuplicateSong, deleteSong]);
+  }, [importSong, findDuplicateSong, deleteSong, t]);
 
   const renderPopularSong = useCallback(
     ({ item, index }: { item: PopularSong; index: number }) => {
@@ -254,7 +256,7 @@ export default function ExploreScreen() {
             <View style={styles.songMeta}>
               <Text style={styles.songMetaText}>{instrument.shortName}</Text>
               <View style={styles.dot} />
-              <Text style={styles.songMetaText}>door {item.owner_username}</Text>
+              <Text style={styles.songMetaText}>{t.by} {item.owner_username}</Text>
             </View>
           </View>
           <View style={styles.importCountBadge}>
@@ -271,7 +273,7 @@ export default function ExploreScreen() {
         </TouchableOpacity>
       );
     },
-    [handleImportPopularSong]
+    [handleImportPopularSong, t.by]
   );
 
   const renderUser = useCallback(
@@ -292,14 +294,14 @@ export default function ExploreScreen() {
             <Text style={styles.userInfo}>
               {item.first_name} {item.last_name}
               {instrument ? ` · ${instrument.shortName}` : ''}
-              {item.song_count != null ? ` · ${item.song_count} songs` : ''}
+              {item.song_count != null ? ` · ${item.song_count} ${t.songPlural}` : ''}
             </Text>
           </View>
           <ChevronRight color={Colors.textMuted} size={18} />
         </TouchableOpacity>
       );
     },
-    [handleUserPress]
+    [handleUserPress, t.songPlural]
   );
 
   return (
@@ -311,7 +313,7 @@ export default function ExploreScreen() {
           activeOpacity={0.7}
         >
           <TrendingUp color={activeTab === 'songs' ? Colors.primary : Colors.textMuted} size={16} />
-          <Text style={[styles.tabText, activeTab === 'songs' && styles.tabTextActive]}>Songs</Text>
+          <Text style={[styles.tabText, activeTab === 'songs' && styles.tabTextActive]}>{t.songs}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.tab, activeTab === 'accounts' && styles.tabActive]}
@@ -319,7 +321,7 @@ export default function ExploreScreen() {
           activeOpacity={0.7}
         >
           <Users color={activeTab === 'accounts' ? Colors.primary : Colors.textMuted} size={16} />
-          <Text style={[styles.tabText, activeTab === 'accounts' && styles.tabTextActive]}>Accounts</Text>
+          <Text style={[styles.tabText, activeTab === 'accounts' && styles.tabTextActive]}>{t.accounts}</Text>
         </TouchableOpacity>
       </View>
 
@@ -327,7 +329,7 @@ export default function ExploreScreen() {
         <View style={styles.tabContent}>
           <View style={styles.sectionHeader}>
             <TrendingUp color={Colors.accent} size={16} />
-            <Text style={styles.sectionTitle}>Top 10 populairste nummers</Text>
+            <Text style={styles.sectionTitle}>{t.topPopularSongs}</Text>
           </View>
 
           {popularSongsQuery.isLoading ? (
@@ -352,7 +354,7 @@ export default function ExploreScreen() {
               ListEmptyComponent={
                 <View style={styles.emptyContainer}>
                   <Music color={Colors.textMuted} size={40} />
-                  <Text style={styles.emptyText}>Nog geen nummers beschikbaar</Text>
+                  <Text style={styles.emptyText}>{t.noSongsAvailable}</Text>
                 </View>
               }
             />
@@ -364,7 +366,7 @@ export default function ExploreScreen() {
             <Search color={Colors.textMuted} size={18} />
             <TextInput
               style={styles.searchInput}
-              placeholder="Zoek op gebruikersnaam..."
+              placeholder={t.searchByUsername}
               placeholderTextColor={Colors.textMuted}
               value={search}
               onChangeText={handleSearchChange}
@@ -377,7 +379,7 @@ export default function ExploreScreen() {
           <View style={styles.sectionHeader}>
             <Users color={Colors.accent} size={16} />
             <Text style={styles.sectionTitle}>
-              {debouncedSearch ? 'Zoekresultaten' : 'Musicians'}
+              {debouncedSearch ? t.searchResults : t.musicians}
             </Text>
           </View>
 
@@ -405,8 +407,8 @@ export default function ExploreScreen() {
                   <User color={Colors.textMuted} size={40} />
                   <Text style={styles.emptyText}>
                     {debouncedSearch
-                      ? 'Geen gebruikers gevonden'
-                      : 'Geen andere gebruikers beschikbaar'}
+                      ? t.searchResults
+                      : t.musicians}
                   </Text>
                 </View>
               }

@@ -13,11 +13,13 @@ import { X, Check, FolderOpen, Lock, Unlock } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import Colors from '@/constants/colors';
 import { useSongs } from '@/hooks/useSongsContext';
+import { useLanguage } from '@/hooks/useLanguageContext';
 
 export default function CreateFolderScreen() {
   const router = useRouter();
   const { editId } = useLocalSearchParams<{ editId?: string }>();
   const { songs, folders, addFolder, updateFolder, updateSong } = useSongs();
+  const { t } = useLanguage();
 
   const editingFolder = editId ? folders.find((f) => f.id === editId) ?? null : null;
 
@@ -85,7 +87,7 @@ export default function CreateFolderScreen() {
     <View style={styles.container}>
       <Stack.Screen
         options={{
-          title: editingFolder ? 'Edit Folder' : 'New Folder',
+          title: editingFolder ? t.editFolder : t.newFolder,
           headerLeft: () => (
             <TouchableOpacity onPress={() => router.back()} hitSlop={8}>
               <X color={Colors.textSecondary} size={22} />
@@ -93,7 +95,7 @@ export default function CreateFolderScreen() {
           ),
           headerRight: () => (
             <TouchableOpacity onPress={handleSave} disabled={!canSave} hitSlop={8}>
-              <Text style={[styles.saveButton, !canSave && styles.saveButtonDisabled]}>{editingFolder ? 'Update' : 'Save'}</Text>
+              <Text style={[styles.saveButton, !canSave && styles.saveButtonDisabled]}>{editingFolder ? t.update : t.save}</Text>
             </TouchableOpacity>
           ),
         }}
@@ -106,12 +108,12 @@ export default function CreateFolderScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Folder Name</Text>
+          <Text style={styles.sectionLabel}>{t.folderName}</Text>
           <View style={styles.inputContainer}>
             <FolderOpen color={Colors.textMuted} size={18} />
             <TextInput
               style={styles.textInput}
-              placeholder="Enter folder name..."
+              placeholder={t.enterFolderName}
               placeholderTextColor={Colors.textMuted}
               value={name}
               onChangeText={setName}
@@ -122,7 +124,7 @@ export default function CreateFolderScreen() {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Zichtbaarheid</Text>
+          <Text style={styles.sectionLabel}>{t.visibility}</Text>
           <TouchableOpacity
             style={[styles.visibilityToggle, isPublic && styles.visibilityTogglePublic]}
             onPress={() => {
@@ -140,16 +142,16 @@ export default function CreateFolderScreen() {
               <Lock color={Colors.textMuted} size={18} />
             )}
             <Text style={[styles.visibilityText, isPublic && styles.visibilityTextPublic]}>
-              {isPublic ? 'Zichtbaar voor iedereen' : 'Alleen voor jou'}
+              {isPublic ? t.visibleToEveryone : t.onlyForYou}
             </Text>
           </TouchableOpacity>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Select Songs</Text>
+          <Text style={styles.sectionLabel}>{t.selectSongs}</Text>
           {songs.length === 0 ? (
             <View style={styles.emptySongs}>
-              <Text style={styles.emptySongsText}>No songs available yet</Text>
+              <Text style={styles.emptySongsText}>{t.noSongsAvailableYet}</Text>
             </View>
           ) : (
             <View style={styles.songsList}>

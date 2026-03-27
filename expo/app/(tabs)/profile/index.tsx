@@ -11,25 +11,23 @@ import {
 import { useRouter } from 'expo-router';
 import {
   User,
-  FolderPlus,
-  Folder,
   Globe,
-  Lock,
   ChevronRight,
   Music,
-  Trash2,
   Settings,
 } from 'lucide-react-native';
 import Colors from '@/constants/colors';
 import { useSongs } from '@/hooks/useSongsContext';
 import { useAuth } from '@/hooks/useAuthContext';
+import { useLanguage } from '@/hooks/useLanguageContext';
 import { getInstrument, INSTRUMENTS } from '@/constants/instruments';
 import { LogOut } from 'lucide-react-native';
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { profile, folders, songs, updateProfile, deleteFolder } = useSongs();
+  const { profile, folders, songs, updateProfile } = useSongs();
   const { profileData, signOut, signOutLoading } = useAuth();
+  const { t, language } = useLanguage();
   const [editingName, setEditingName] = useState(false);
   const [nameValue, setNameValue] = useState(profile.name);
   const [showInstrumentPicker, setShowInstrumentPicker] = useState(false);
@@ -43,24 +41,6 @@ export default function ProfileScreen() {
     }
     setEditingName(false);
   }, [nameValue, updateProfile]);
-
-  const handleDeleteFolder = useCallback(
-    (folderId: string, folderName: string) => {
-      Alert.alert(
-        'Delete Folder',
-        `Delete "${folderName}"? Songs in this folder won't be deleted.`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Delete',
-            style: 'destructive',
-            onPress: () => deleteFolder(folderId),
-          },
-        ]
-      );
-    },
-    [deleteFolder]
-  );
 
   const handleSelectInstrument = useCallback(
     (key: string) => {
@@ -95,13 +75,13 @@ export default function ProfileScreen() {
             </TouchableOpacity>
           )}
           <Text style={styles.profileStats}>
-            {songCount} songs · {folders.length} folders
+            {songCount} {songCount === 1 ? t.song : t.songPlural} · {folders.length} {t.folders}
           </Text>
         </View>
       </View>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Default Instrument</Text>
+        <Text style={styles.sectionTitle}>{t.defaultInstrument}</Text>
         <TouchableOpacity
           style={styles.instrumentRow}
           onPress={() => setShowInstrumentPicker(!showInstrumentPicker)}
@@ -140,71 +120,36 @@ export default function ProfileScreen() {
       </View>
 
       <View style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Folders</Text>
-          <TouchableOpacity
-            style={styles.addFolderButton}
-            onPress={() => router.push('/create-folder')}
-          >
-            <FolderPlus color={Colors.primary} size={18} />
-            <Text style={styles.addFolderText}>New</Text>
-          </TouchableOpacity>
-        </View>
+        <Text style={styles.sectionTitle}>{t.settings}</Text>
 
-        {folders.length === 0 ? (
-          <View style={styles.emptyFolders}>
-            <Folder color={Colors.textMuted} size={24} />
-            <Text style={styles.emptyFoldersText}>
-              Create folders to organize your songs
-            </Text>
+        <TouchableOpacity
+          style={styles.settingsRow}
+          onPress={() => router.push('/language')}
+          activeOpacity={0.7}
+          testID="language-button"
+        >
+          <View style={styles.settingsIcon}>
+            <Globe color={Colors.primary} size={18} />
           </View>
-        ) : (
-          folders.map((folder) => {
-            const folderSongs = songs.filter((s) => s.folderIds.includes(folder.id));
-            return (
-              <View key={folder.id} style={styles.folderCard}>
-                <TouchableOpacity
-                  style={styles.folderContent}
-                  onPress={() => router.push(`/folder/${folder.id}`)}
-                  activeOpacity={0.7}
-                >
-                  <View style={styles.folderIconContainer}>
-                    {folder.isPublic ? (
-                      <Globe color={Colors.success} size={18} />
-                    ) : (
-                      <Lock color={Colors.textMuted} size={18} />
-                    )}
-                  </View>
-                  <View style={styles.folderInfo}>
-                    <Text style={styles.folderName}>{folder.name}</Text>
-                    <Text style={styles.folderMeta}>
-                      {folderSongs.length} songs · {folder.isPublic ? 'Public' : 'Private'}
-                    </Text>
-                  </View>
-                  <ChevronRight color={Colors.textMuted} size={16} />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.deleteButton}
-                  onPress={() => handleDeleteFolder(folder.id, folder.name)}
-                >
-                  <Trash2 color={Colors.error} size={16} />
-                </TouchableOpacity>
-              </View>
-            );
-          })
-        )}
+          <Text style={styles.settingsLabel}>{t.language}</Text>
+          <Text style={styles.settingsValue}>
+            {language === 'nl' ? 'Nederlands' : 'English'}
+          </Text>
+          <ChevronRight color={Colors.textMuted} size={16} />
+        </TouchableOpacity>
       </View>
+
       <View style={styles.section}>
         <TouchableOpacity
           style={styles.logoutButton}
           onPress={() => {
             Alert.alert(
-              'Uitloggen',
-              'Weet je zeker dat je wilt uitloggen?',
+              t.logoutConfirmTitle,
+              t.logoutConfirmMessage,
               [
-                { text: 'Annuleren', style: 'cancel' },
+                { text: t.cancel, style: 'cancel' },
                 {
-                  text: 'Uitloggen',
+                  text: t.logout,
                   style: 'destructive',
                   onPress: () => void signOut(),
                 },
@@ -217,11 +162,11 @@ export default function ProfileScreen() {
         >
           <LogOut color={Colors.error} size={18} />
           <Text style={styles.logoutText}>
-            {signOutLoading ? 'Uitloggen...' : 'Uitloggen'}
+            {signOutLoading ? t.loggingOut : t.logout}
           </Text>
         </TouchableOpacity>
       </View>
-      <Text style={styles.versionText}>Versie 1.5</Text>
+      <Text style={styles.versionText}>{t.version} 1.6</Text>
     </ScrollView>
   );
 }
@@ -282,12 +227,6 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 16,
   },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
   sectionTitle: {
     fontWeight: '600' as const,
     color: Colors.textSecondary,
@@ -346,72 +285,34 @@ const styles = StyleSheet.create({
     color: Colors.primary,
     fontWeight: '600' as const,
   },
-  addFolderButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.primaryMuted,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  addFolderText: {
-    fontSize: 13,
-    color: Colors.primary,
-    fontWeight: '600' as const,
-  },
-  emptyFolders: {
-    alignItems: 'center',
-    paddingVertical: 30,
-    backgroundColor: Colors.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    gap: 8,
-  },
-  emptyFoldersText: {
-    fontSize: 14,
-    color: Colors.textMuted,
-  },
-  folderCard: {
+  settingsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.card,
     borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    marginBottom: 8,
-  },
-  folderContent: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
     padding: 14,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
-  folderIconContainer: {
+  settingsIcon: {
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
   },
-  folderInfo: {
+  settingsLabel: {
     flex: 1,
-  },
-  folderName: {
     fontSize: 15,
-    fontWeight: '600' as const,
     color: Colors.text,
-    marginBottom: 2,
+    fontWeight: '500' as const,
   },
-  folderMeta: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-  },
-  deleteButton: {
-    padding: 14,
+  settingsValue: {
+    fontSize: 13,
+    color: Colors.textMuted,
+    marginRight: 8,
   },
   logoutButton: {
     flexDirection: 'row',
