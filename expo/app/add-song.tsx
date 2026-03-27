@@ -767,6 +767,7 @@ export default function AddSongScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
         onScrollBeginDrag={clearSelection}
+        onTouchStart={clearSelection}
         automaticallyAdjustKeyboardInsets
       >
         <View style={styles.section}>
