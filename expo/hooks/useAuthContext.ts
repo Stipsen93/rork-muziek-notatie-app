@@ -136,6 +136,80 @@ export const [AuthProvider, useAuth] = createContextHook(() => {
     },
   });
 
+  const updateProfileDataMutation = useMutation({
+    mutationFn: async (params: { username?: string; first_name?: string; last_name?: string }) => {
+      if (!user) throw new Error('Not authenticated');
+      console.log('[Auth] Updating profile data:', params);
+
+      if (params.username) {
+        const { data: existing } = await supabase
+          .from('profiles')
+          .select('username')
+          .eq('username', params.username)
+          .neq('id', user.id)
+          .maybeSingle();
+
+        if (existing) {
+          throw new Error('USERNAME_TAKEN');
+        }
+      }
+
+      const { error } = await supabase
+        .from('profiles')
+        .update(params)
+        .eq('id', user.id);
+
+      if (error) throw error;
+
+      const { data } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .single();
+
+      if (data) {
+        console.log('[Auth] Profile updated:', data.username);
+        setProfileData(data as UserProfileData);
+      }
+      return data;
+    },
+  });
+
+  const deleteAccountMutation = useMutation({
+    mutationFn: async (params: { deleteSongs: boolean }) => {
+      if (!user) throw new Error('Not authenticated');
+      console.log('[Auth] Deleting account, deleteSongs:', params.deleteSongs);
+
+      if (params.deleteSongs) {
+        const { error: songsError } = await supabase
+          .from('songs')
+          .delete()
+          .eq('user_id', user.id);
+        if (songsError) console.log('[Auth] Delete songs error:', songsError.message);
+        else console.log('[Auth] Songs deleted successfully');
+      }
+
+      const { error: foldersError } = await supabase
+        .from('folders')
+        .delete()
+        .eq('user_id', user.id);
+      if (foldersError) console.log('[Auth] Delete folders error:', foldersError.message);
+
+      const { error: profileError } = await supabase
+        .from('profiles')
+        .delete()
+        .eq('id', user.id);
+      if (profileError) console.log('[Auth] Delete profile error:', profileError.message);
+
+      console.log('[Auth] Account data deleted, signing out...');
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) console.log('[Auth] Sign out error:', signOutError.message);
+
+      setProfileData(null);
+      queryClient.clear();
+    },
+  });
+
   const signUp = useCallback(
     (email: string, password: string, username: string, firstName: string, lastName: string) => {
       return signUpMutation.mutateAsync({ email, password, username, firstName, lastName });
@@ -154,6 +228,20 @@ export const [AuthProvider, useAuth] = createContextHook(() => {
     return signOutMutation.mutateAsync();
   }, [signOutMutation]);
 
+  const updateProfileData = useCallback(
+    (params: { username?: string; first_name?: string; last_name?: string }) => {
+      return updateProfileDataMutation.mutateAsync(params);
+    },
+    [updateProfileDataMutation]
+  );
+
+  const deleteAccount = useCallback(
+    (deleteSongs: boolean) => {
+      return deleteAccountMutation.mutateAsync({ deleteSongs });
+    },
+    [deleteAccountMutation]
+  );
+
   return useMemo(
     () => ({
       session,
@@ -165,14 +253,19 @@ export const [AuthProvider, useAuth] = createContextHook(() => {
       signUp,
       signIn,
       signOut,
+      updateProfileData,
+      deleteAccount,
       signUpLoading: signUpMutation.isPending,
       signInLoading: signInMutation.isPending,
       signOutLoading: signOutMutation.isPending,
+      updateProfileLoading: updateProfileDataMutation.isPending,
+      deleteAccountLoading: deleteAccountMutation.isPending,
     }),
     [
       session, user, profileData, isLoading, isInitialized,
-      signUp, signIn, signOut,
+      signUp, signIn, signOut, updateProfileData, deleteAccount,
       signUpMutation.isPending, signInMutation.isPending, signOutMutation.isPending,
+      updateProfileDataMutation.isPending, deleteAccountMutation.isPending,
     ]
   );
 });

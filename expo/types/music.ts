@@ -15,6 +15,7 @@ export interface Song {
   title: string;
   artist: string;
   sourceInstrument: string;
+  sourceKey?: string;
   lines: LyricLine[];
   folderIds: string[];
   isPublic: boolean;

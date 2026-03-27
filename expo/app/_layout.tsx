@@ -46,6 +46,7 @@ function RootLayoutNav() {
       <Stack.Screen name="folder/[id]" options={{ title: "Folder" }} />
       <Stack.Screen name="explore-user/[id]" options={{ title: "User" }} />
       <Stack.Screen name="language" options={{ title: "Language", presentation: "modal" }} />
+      <Stack.Screen name="account-details" options={{ title: "Account", presentation: "modal" }} />
     </Stack>
   );
 }

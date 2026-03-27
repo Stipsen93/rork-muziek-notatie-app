@@ -182,6 +182,32 @@ export interface Translations {
 
   // SongCard
   lines: string;
+
+  // Account details
+  accountDetails: string;
+  userDetails: string;
+  editProfile: string;
+  deleteAccount: string;
+  deleteConfirm1Title: string;
+  deleteConfirm1Message: string;
+  deleteConfirm2Title: string;
+  deleteConfirm2Message: string;
+  deleteConfirm3Title: string;
+  deleteConfirm3Message: string;
+  keepSongsInDatabase: string;
+  deleteSongsToo: string;
+  deleteConfirm4Title: string;
+  deleteConfirm4Message: string;
+  confirmDelete: string;
+  accountDeleted: string;
+  accountDeletedMessage: string;
+  profileUpdated: string;
+  profileUpdatedMessage: string;
+  usernameAlreadyTaken: string;
+  savingProfile: string;
+  deletingAccount: string;
+  saveChanges: string;
+  cancelEdit: string;
 }
 
 const nl: Translations = {
@@ -351,6 +377,31 @@ const nl: Translations = {
   passwordMinLength: 'Minimaal 6 tekens',
 
   lines: 'regels',
+
+  accountDetails: 'Account gegevens',
+  userDetails: 'Gebruikersgegevens',
+  editProfile: 'Bewerken',
+  deleteAccount: 'Account verwijderen',
+  deleteConfirm1Title: 'Account verwijderen',
+  deleteConfirm1Message: 'Weet je zeker dat je je account wilt verwijderen?',
+  deleteConfirm2Title: 'Let op!',
+  deleteConfirm2Message: 'Deze actie is permanent en kan niet ongedaan worden gemaakt!',
+  deleteConfirm3Title: 'Jouw nummers',
+  deleteConfirm3Message: 'Wat moet er gebeuren met je nummers?',
+  keepSongsInDatabase: 'Nummers bewaren in database',
+  deleteSongsToo: 'Nummers ook verwijderen',
+  deleteConfirm4Title: 'Laatste kans!',
+  deleteConfirm4Message: 'Weet je echt zeker dat je je account wilt verwijderen? Dit kan niet ongedaan worden gemaakt.',
+  confirmDelete: 'Ja, verwijder',
+  accountDeleted: 'Account verwijderd',
+  accountDeletedMessage: 'Je account is succesvol verwijderd.',
+  profileUpdated: 'Profiel bijgewerkt',
+  profileUpdatedMessage: 'Je gegevens zijn succesvol bijgewerkt.',
+  usernameAlreadyTaken: 'Gebruikersnaam is al in gebruik',
+  savingProfile: 'Opslaan...',
+  deletingAccount: 'Verwijderen...',
+  saveChanges: 'Opslaan',
+  cancelEdit: 'Annuleren',
 };
 
 const en: Translations = {
@@ -520,6 +571,31 @@ const en: Translations = {
   passwordMinLength: 'Minimum 6 characters',
 
   lines: 'lines',
+
+  accountDetails: 'Account details',
+  userDetails: 'User details',
+  editProfile: 'Edit',
+  deleteAccount: 'Delete account',
+  deleteConfirm1Title: 'Delete account',
+  deleteConfirm1Message: 'Are you sure you want to delete your account?',
+  deleteConfirm2Title: 'Warning!',
+  deleteConfirm2Message: 'This action is permanent and cannot be undone!',
+  deleteConfirm3Title: 'Your songs',
+  deleteConfirm3Message: 'What should happen with your songs?',
+  keepSongsInDatabase: 'Keep songs in database',
+  deleteSongsToo: 'Delete songs too',
+  deleteConfirm4Title: 'Last chance!',
+  deleteConfirm4Message: 'Are you really sure you want to delete your account? This cannot be undone.',
+  confirmDelete: 'Yes, delete',
+  accountDeleted: 'Account deleted',
+  accountDeletedMessage: 'Your account has been successfully deleted.',
+  profileUpdated: 'Profile updated',
+  profileUpdatedMessage: 'Your details have been successfully updated.',
+  usernameAlreadyTaken: 'Username is already taken',
+  savingProfile: 'Saving...',
+  deletingAccount: 'Deleting...',
+  saveChanges: 'Save changes',
+  cancelEdit: 'Cancel',
 };
 
 export const translations: Record<Language, Translations> = { en, nl };

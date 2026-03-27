@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  TextInput,
   Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -28,19 +27,10 @@ export default function ProfileScreen() {
   const { profile, folders, songs, updateProfile } = useSongs();
   const { profileData, signOut, signOutLoading } = useAuth();
   const { t, language } = useLanguage();
-  const [editingName, setEditingName] = useState(false);
-  const [nameValue, setNameValue] = useState(profile.name);
   const [showInstrumentPicker, setShowInstrumentPicker] = useState(false);
 
   const currentInstrument = getInstrument(profile.defaultInstrument);
   const songCount = songs.length;
-
-  const handleSaveName = useCallback(() => {
-    if (nameValue.trim()) {
-      updateProfile({ name: nameValue.trim() });
-    }
-    setEditingName(false);
-  }, [nameValue, updateProfile]);
 
   const handleSelectInstrument = useCallback(
     (key: string) => {
@@ -57,23 +47,10 @@ export default function ProfileScreen() {
           <User color={Colors.primary} size={32} />
         </View>
         <View style={styles.profileInfo}>
-          {editingName ? (
-            <View style={styles.nameEditRow}>
-              <TextInput
-                style={styles.nameInput}
-                value={nameValue}
-                onChangeText={setNameValue}
-                onBlur={handleSaveName}
-                onSubmitEditing={handleSaveName}
-                autoFocus
-                selectTextOnFocus
-              />
-            </View>
-          ) : (
-            <TouchableOpacity onPress={() => setEditingName(true)}>
-              <Text style={styles.profileName}>{profileData?.username || profile.name}</Text>
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity onPress={() => router.push('/account-details' as never)}>
+            <Text style={styles.profileName}>{profileData?.username || profile.name}</Text>
+            <Text style={styles.profileNameHint}>{t.accountDetails} →</Text>
+          </TouchableOpacity>
           <Text style={styles.profileStats}>
             {songCount} {songCount === 1 ? t.song : t.songPlural} · {folders.length} {t.folders}
           </Text>
@@ -166,7 +143,7 @@ export default function ProfileScreen() {
           </Text>
         </TouchableOpacity>
       </View>
-      <Text style={styles.versionText}>{t.version} 1.7</Text>
+      <Text style={styles.versionText}>{t.version} 1.8</Text>
     </ScrollView>
   );
 }
@@ -205,22 +182,16 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700' as const,
     color: Colors.text,
+    marginBottom: 2,
+  },
+  profileNameHint: {
+    fontSize: 12,
+    color: Colors.primary,
     marginBottom: 4,
   },
   profileStats: {
     fontSize: 14,
     color: Colors.textSecondary,
-  },
-  nameEditRow: {
-    marginBottom: 4,
-  },
-  nameInput: {
-    fontSize: 20,
-    fontWeight: '700' as const,
-    color: Colors.text,
-    borderBottomWidth: 2,
-    borderBottomColor: Colors.primary,
-    paddingVertical: 2,
   },
   section: {
     marginHorizontal: 16,

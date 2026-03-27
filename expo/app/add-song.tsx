@@ -276,6 +276,7 @@ export default function AddSongScreen() {
     if (editingSong && !initialized) {
       setTitle(editingSong.title);
       setSelectedInstrument(editingSong.sourceInstrument);
+      setSelectedKey(editingSong.sourceKey ?? null);
       setSelectedFolderIds(editingSong.folderIds ?? []);
       setIsPublic(editingSong.isPublic ?? false);
       const editorLines = songToEditorLines(editingSong);
@@ -288,7 +289,7 @@ export default function AddSongScreen() {
         setChordOnlyLines(editorLines);
       }
       setInitialized(true);
-      console.log('[AddSong] Loaded song for editing:', editingSong.id);
+      console.log('[AddSong] Loaded song for editing:', editingSong.id, 'key:', editingSong.sourceKey);
     }
   }, [editingSong, initialized]);
 
@@ -638,23 +639,24 @@ export default function AddSongScreen() {
       updateSong(editingSong.id, {
         title: title.trim(),
         sourceInstrument: selectedInstrument,
+        sourceKey: selectedKey ?? undefined,
         folderIds: selectedFolderIds,
         isPublic,
         lines,
       });
       console.log('[AddSong] Updated song:', editingSong.id);
     } else {
-      const songId = addSong(title.trim(), '', selectedInstrument, lines, selectedFolderIds);
+      const songId = addSong(title.trim(), '', selectedInstrument, lines, selectedFolderIds, selectedKey ?? undefined);
       if (songId && isPublic) {
         updateSong(songId, { isPublic: true });
       }
-      console.log('[AddSong] Created new song');
+      console.log('[AddSong] Created new song with key:', selectedKey);
     }
     if (Platform.OS !== 'web') {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
     router.back();
-  }, [canSave, selectedInstrument, selectedFolderIds, isPublic, lyricsMode, lyricsLines, chordOnlyLines, title, addSong, updateSong, editingSong, router]);
+  }, [canSave, selectedInstrument, selectedKey, selectedFolderIds, isPublic, lyricsMode, lyricsLines, chordOnlyLines, title, addSong, updateSong, editingSong, router]);
 
   const instrumentSections = Object.entries(groupedInstruments);
 

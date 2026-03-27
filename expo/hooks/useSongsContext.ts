@@ -165,7 +165,7 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
   }, [profileQuery.data]);
 
   const addSong = useCallback(
-    (title: string, artist: string, instrument: string, lines: LyricLine[], folderIds: string[]) => {
+    (title: string, artist: string, instrument: string, lines: LyricLine[], folderIds: string[], sourceKey?: string) => {
       if (!userId) return '';
       const now = Date.now();
       const song: Song = {
@@ -173,6 +173,7 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
         title,
         artist,
         sourceInstrument: instrument,
+        sourceKey,
         lines,
         folderIds,
         isPublic: false,
