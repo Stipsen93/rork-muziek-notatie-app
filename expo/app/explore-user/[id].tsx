@@ -3,7 +3,7 @@ import {
   View,
   Text,
   StyleSheet,
-  FlatList,
+  SectionList,
   TouchableOpacity,
   ActivityIndicator,
   Alert,
@@ -17,6 +17,9 @@ import {
   Download,
   CheckCircle,
   X,
+  ChevronDown,
+  ChevronRight,
+  Lock,
 } from 'lucide-react-native';
 import { useQuery } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
@@ -47,24 +50,32 @@ interface RemoteFolder {
   created_at: string;
 }
 
-type ListItem =
-  | { type: 'folder'; data: RemoteFolder; songs: RemoteSong[] }
-  | { type: 'song'; data: RemoteSong };
+type SongRow = { kind: 'song'; data: RemoteSong };
+
+type SectionData = {
+  title: string;
+  folderId?: string;
+  folder?: RemoteFolder;
+  folderSongs?: RemoteSong[];
+  data: SongRow[];
+};
 
 export default function ExploreUserScreen() {
   const { id, username } = useLocalSearchParams<{ id: string; username: string }>();
-  const { importSong, importSongs, importFolderWithSongs } = useSongs();
+  const { songs: localSongs, folders: localFolders, importSong, importSongs, importFolderWithSongs, deleteSong, deleteFolder, getSongsInFolder } = useSongs();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectionMode, setSelectionMode] = useState<boolean>(false);
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
 
   const foldersQuery = useQuery({
     queryKey: ['explore-user-folders', id],
     queryFn: async () => {
-      console.log('[ExploreUser] Fetching folders for user:', id);
+      console.log('[ExploreUser] Fetching public folders for user:', id);
       const { data, error } = await supabase
         .from('folders')
         .select('*')
         .eq('user_id', id)
+        .eq('is_public', true)
         .order('created_at', { ascending: false });
       if (error) throw error;
       return (data ?? []) as RemoteFolder[];
@@ -75,11 +86,12 @@ export default function ExploreUserScreen() {
   const songsQuery = useQuery({
     queryKey: ['explore-user-songs', id],
     queryFn: async () => {
-      console.log('[ExploreUser] Fetching songs for user:', id);
+      console.log('[ExploreUser] Fetching public songs for user:', id);
       const { data, error } = await supabase
         .from('songs')
         .select('*')
         .eq('user_id', id)
+        .eq('is_public', true)
         .order('created_at', { ascending: false });
       if (error) throw error;
       return (data ?? []) as RemoteSong[];
@@ -88,33 +100,46 @@ export default function ExploreUserScreen() {
   });
 
   const isLoading = foldersQuery.isLoading || songsQuery.isLoading;
-  const remoteFolders = foldersQuery.data;
-  const remoteSongs = songsQuery.data;
+  const remoteFolders = useMemo(() => foldersQuery.data ?? [], [foldersQuery.data]);
+  const remoteSongs = useMemo(() => songsQuery.data ?? [], [songsQuery.data]);
 
-  const listData = useMemo<ListItem[]>(() => {
-    const folders = remoteFolders ?? [];
-    const songs = remoteSongs ?? [];
-    const items: ListItem[] = [];
-    for (const folder of folders) {
-      const folderSongs = songs.filter((s) =>
+  const sections = useMemo<SectionData[]>(() => {
+    const result: SectionData[] = [];
+
+    for (const folder of remoteFolders) {
+      const folderSongs = remoteSongs.filter((s) =>
         (s.folder_ids ?? []).includes(folder.id)
       );
-      items.push({ type: 'folder', data: folder, songs: folderSongs });
+      const isExpanded = expandedFolders.has(folder.id);
+      result.push({
+        title: folder.name,
+        folderId: folder.id,
+        folder,
+        folderSongs,
+        data: isExpanded ? folderSongs.map((s) => ({ kind: 'song' as const, data: s })) : [],
+      });
     }
+
     const folderSongIds = new Set(
-      folders.flatMap((f) =>
-        songs
+      remoteFolders.flatMap((f) =>
+        remoteSongs
           .filter((s) => (s.folder_ids ?? []).includes(f.id))
           .map((s) => s.id)
       )
     );
-    for (const song of songs) {
-      if (!folderSongIds.has(song.id)) {
-        items.push({ type: 'song', data: song });
-      }
+    const unfiledSongs = remoteSongs.filter((s) => !folderSongIds.has(s.id));
+    if (unfiledSongs.length > 0) {
+      result.push({
+        title: 'Losse nummers',
+        data: unfiledSongs.map((s) => ({ kind: 'song' as const, data: s })),
+      });
     }
-    return items;
-  }, [remoteFolders, remoteSongs]);
+
+    return result;
+  }, [remoteFolders, remoteSongs, expandedFolders]);
+
+  const totalPublicSongs = remoteSongs.length;
+  const totalPublicFolders = remoteFolders.length;
 
   const remoteSongToLocal = useCallback((rs: RemoteSong): Song => ({
     id: rs.id,
@@ -128,7 +153,57 @@ export default function ExploreUserScreen() {
     updatedAt: new Date(rs.updated_at).getTime(),
   }), []);
 
+  const findDuplicateSong = useCallback((rs: RemoteSong): Song | null => {
+    const remoteCreated = new Date(rs.created_at).getTime();
+    return localSongs.find((ls) => {
+      const nameMatch = ls.title.toLowerCase() === rs.title.toLowerCase();
+      const dayMs = 60 * 1000;
+      const dateMatch = Math.abs(ls.createdAt - remoteCreated) < dayMs;
+      return nameMatch && dateMatch;
+    }) ?? null;
+  }, [localSongs]);
+
+  const findDuplicateFolder = useCallback((rf: RemoteFolder): { folder: typeof localFolders[0]; songs: Song[] } | null => {
+    const remoteCreated = new Date(rf.created_at).getTime();
+    const match = localFolders.find((lf) => {
+      const nameMatch = lf.name.toLowerCase() === rf.name.toLowerCase();
+      const dayMs = 60 * 1000;
+      const dateMatch = Math.abs(lf.createdAt - remoteCreated) < dayMs;
+      return nameMatch && dateMatch;
+    });
+    if (!match) return null;
+    return { folder: match, songs: getSongsInFolder(match.id) };
+  }, [localFolders, getSongsInFolder]);
+
   const handleImportSong = useCallback((rs: RemoteSong) => {
+    const duplicate = findDuplicateSong(rs);
+
+    if (duplicate) {
+      Alert.alert(
+        'Nummer al geïmporteerd',
+        `Je hebt "${rs.title}" al in je library. Wat wil je doen?`,
+        [
+          {
+            text: 'Importeer & verwijder oude',
+            onPress: () => {
+              deleteSong(duplicate.id);
+              importSong(remoteSongToLocal(rs));
+              Alert.alert('Gelukt', 'Oud nummer verwijderd en opnieuw geïmporteerd!');
+            },
+          },
+          {
+            text: 'Importeer & behoud oude',
+            onPress: () => {
+              importSong(remoteSongToLocal(rs));
+              Alert.alert('Gelukt', 'Nummer toegevoegd aan je library!');
+            },
+          },
+          { text: 'Annuleer', style: 'cancel' },
+        ]
+      );
+      return;
+    }
+
     Alert.alert(
       'Importeer nummer',
       `"${rs.title}" toevoegen aan je library?`,
@@ -143,9 +218,39 @@ export default function ExploreUserScreen() {
         },
       ]
     );
-  }, [importSong, remoteSongToLocal]);
+  }, [importSong, remoteSongToLocal, findDuplicateSong, deleteSong]);
 
   const handleImportFolder = useCallback((folder: RemoteFolder, folderSongs: RemoteSong[]) => {
+    const duplicate = findDuplicateFolder(folder);
+
+    if (duplicate) {
+      Alert.alert(
+        'Map al geïmporteerd',
+        `Je hebt de map "${folder.name}" al in je library. Wat wil je doen?`,
+        [
+          {
+            text: 'Importeer & verwijder oude',
+            onPress: () => {
+              deleteFolder(duplicate.folder.id);
+              const localSongsToImport = folderSongs.map(remoteSongToLocal);
+              importFolderWithSongs(folder.name, localSongsToImport);
+              Alert.alert('Gelukt', `Oude map verwijderd en "${folder.name}" opnieuw geïmporteerd!`);
+            },
+          },
+          {
+            text: 'Importeer & behoud oude',
+            onPress: () => {
+              const localSongsToImport = folderSongs.map(remoteSongToLocal);
+              importFolderWithSongs(folder.name, localSongsToImport);
+              Alert.alert('Gelukt', `Map "${folder.name}" geïmporteerd!`);
+            },
+          },
+          { text: 'Annuleer', style: 'cancel' },
+        ]
+      );
+      return;
+    }
+
     Alert.alert(
       'Importeer map',
       `Map "${folder.name}" met ${folderSongs.length} nummers toevoegen?`,
@@ -154,14 +259,29 @@ export default function ExploreUserScreen() {
         {
           text: 'Importeer',
           onPress: () => {
-            const localSongs = folderSongs.map(remoteSongToLocal);
-            importFolderWithSongs(folder.name, localSongs);
+            const localSongsToImport = folderSongs.map(remoteSongToLocal);
+            importFolderWithSongs(folder.name, localSongsToImport);
             Alert.alert('Gelukt', `Map "${folder.name}" geïmporteerd!`);
           },
         },
       ]
     );
-  }, [importFolderWithSongs, remoteSongToLocal]);
+  }, [importFolderWithSongs, remoteSongToLocal, findDuplicateFolder, deleteFolder]);
+
+  const toggleFolder = useCallback((folderId: string) => {
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    setExpandedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(folderId)) {
+        next.delete(folderId);
+      } else {
+        next.add(folderId);
+      }
+      return next;
+    });
+  }, []);
 
   const toggleSelection = useCallback((itemId: string) => {
     if (Platform.OS !== 'web') {
@@ -195,15 +315,19 @@ export default function ExploreUserScreen() {
   }, []);
 
   const handleImportSelected = useCallback(() => {
-    const selectedFolders = listData.filter(
-      (item) => item.type === 'folder' && selectedIds.has(`folder-${item.data.id}`)
-    ) as Array<{ type: 'folder'; data: RemoteFolder; songs: RemoteSong[] }>;
+    const selectedFolderSections = sections.filter(
+      (s) => s.folderId && selectedIds.has(`folder-${s.folderId}`)
+    );
+    const selectedSongIds = new Set<string>();
+    for (const sec of sections) {
+      for (const row of sec.data) {
+        if (selectedIds.has(`song-${row.data.id}`)) {
+          selectedSongIds.add(row.data.id);
+        }
+      }
+    }
 
-    const selectedSongItems = listData.filter(
-      (item) => item.type === 'song' && selectedIds.has(`song-${item.data.id}`)
-    ) as Array<{ type: 'song'; data: RemoteSong }>;
-
-    const totalItems = selectedFolders.length + selectedSongItems.length;
+    const totalItems = selectedFolderSections.length + selectedSongIds.size;
     if (totalItems === 0) return;
 
     Alert.alert(
@@ -214,15 +338,15 @@ export default function ExploreUserScreen() {
         {
           text: 'Importeer',
           onPress: () => {
-            for (const folderItem of selectedFolders) {
-              const localSongs = folderItem.songs.map(remoteSongToLocal);
-              importFolderWithSongs(folderItem.data.name, localSongs);
+            for (const sec of selectedFolderSections) {
+              if (sec.folder && sec.folderSongs) {
+                const mapped = sec.folderSongs.map(remoteSongToLocal);
+                importFolderWithSongs(sec.folder.name, mapped);
+              }
             }
-            if (selectedSongItems.length > 0) {
-              const localSongs = selectedSongItems.map((item) =>
-                remoteSongToLocal(item.data)
-              );
-              importSongs(localSongs);
+            const songsToImport = remoteSongs.filter((s) => selectedSongIds.has(s.id));
+            if (songsToImport.length > 0) {
+              importSongs(songsToImport.map(remoteSongToLocal));
             }
             Alert.alert('Gelukt', `${totalItems} item${totalItems > 1 ? 's' : ''} geïmporteerd!`);
             cancelSelection();
@@ -230,80 +354,103 @@ export default function ExploreUserScreen() {
         },
       ]
     );
-  }, [selectedIds, listData, importFolderWithSongs, importSongs, remoteSongToLocal, cancelSelection]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIds, sections, remoteSongs, importFolderWithSongs, importSongs, remoteSongToLocal, cancelSelection]);
 
-  const handleItemPress = useCallback((item: ListItem) => {
-    if (selectionMode) {
-      const itemId = item.type === 'folder' ? `folder-${item.data.id}` : `song-${item.data.id}`;
-      toggleSelection(itemId);
-      return;
+  const renderSectionHeader = useCallback(({ section }: { section: SectionData }) => {
+    if (!section.folderId || !section.folder) {
+      if (section.data.length === 0) return null;
+      return (
+        <View style={styles.looseSectionHeader}>
+          <Music color={Colors.textMuted} size={14} />
+          <Text style={styles.looseSectionTitle}>{section.title}</Text>
+        </View>
+      );
     }
-    if (item.type === 'folder') {
-      handleImportFolder(item.data, item.songs);
-    } else {
-      handleImportSong(item.data);
-    }
-  }, [selectionMode, toggleSelection, handleImportFolder, handleImportSong]);
 
-  const handleItemLongPress = useCallback((item: ListItem) => {
-    const itemId = item.type === 'folder' ? `folder-${item.data.id}` : `song-${item.data.id}`;
-    handleLongPress(itemId);
-  }, [handleLongPress]);
+    const isExpanded = expandedFolders.has(section.folderId);
+    const folderItemId = `folder-${section.folderId}`;
+    const isSelected = selectedIds.has(folderItemId);
+    const songCount = section.folderSongs?.length ?? 0;
+
+    return (
+      <TouchableOpacity
+        style={[styles.folderCard, isSelected && styles.folderCardSelected]}
+        onPress={() => {
+          if (selectionMode) {
+            toggleSelection(folderItemId);
+          } else {
+            toggleFolder(section.folderId!);
+          }
+        }}
+        onLongPress={() => handleLongPress(folderItemId)}
+        activeOpacity={0.7}
+        delayLongPress={400}
+      >
+        {selectionMode && (
+          <View style={[styles.checkbox, isSelected && styles.checkboxSelected]}>
+            {isSelected && <CheckCircle color={Colors.primary} size={20} />}
+          </View>
+        )}
+        <View style={styles.folderIcon}>
+          <FolderOpen color={Colors.accent} size={20} />
+        </View>
+        <View style={styles.folderContent}>
+          <Text style={styles.folderTitle} numberOfLines={1}>
+            {section.folder.name}
+          </Text>
+          <Text style={styles.folderMeta}>
+            {songCount} nummer{songCount !== 1 ? 's' : ''}
+          </Text>
+        </View>
+        {!selectionMode && (
+          <TouchableOpacity
+            style={styles.importButton}
+            onPress={() => handleImportFolder(section.folder!, section.folderSongs ?? [])}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Download color={Colors.accent} size={16} />
+          </TouchableOpacity>
+        )}
+        <View style={styles.chevronWrap}>
+          {isExpanded ? (
+            <ChevronDown color={Colors.textMuted} size={18} />
+          ) : (
+            <ChevronRight color={Colors.textMuted} size={18} />
+          )}
+        </View>
+      </TouchableOpacity>
+    );
+  }, [expandedFolders, selectedIds, selectionMode, toggleFolder, toggleSelection, handleLongPress, handleImportFolder]);
 
   const renderItem = useCallback(
-    ({ item }: { item: ListItem }) => {
-      const itemId = item.type === 'folder' ? `folder-${item.data.id}` : `song-${item.data.id}`;
-      const isSelected = selectedIds.has(itemId);
-
-      if (item.type === 'folder') {
-        return (
-          <TouchableOpacity
-            style={[styles.itemCard, isSelected && styles.itemCardSelected]}
-            onPress={() => handleItemPress(item)}
-            onLongPress={() => handleItemLongPress(item)}
-            activeOpacity={0.7}
-            delayLongPress={400}
-          >
-            {selectionMode && (
-              <View style={[styles.checkbox, isSelected && styles.checkboxSelected]}>
-                {isSelected && <CheckCircle color={Colors.primary} size={20} />}
-              </View>
-            )}
-            <View style={styles.folderIcon}>
-              <FolderOpen color={Colors.accent} size={20} />
-            </View>
-            <View style={styles.itemContent}>
-              <Text style={styles.itemTitle} numberOfLines={1}>
-                {item.data.name}
-              </Text>
-              <Text style={styles.itemMeta}>
-                {item.songs.length} nummer{item.songs.length !== 1 ? 's' : ''}
-              </Text>
-            </View>
-            {!selectionMode && (
-              <TouchableOpacity
-                style={styles.importButton}
-                onPress={() => handleImportFolder(item.data, item.songs)}
-                activeOpacity={0.7}
-              >
-                <Download color={Colors.accent} size={16} />
-              </TouchableOpacity>
-            )}
-          </TouchableOpacity>
-        );
-      }
-
-      const instrument = getInstrument(item.data.source_instrument);
-      const chordCount = (item.data.lines ?? []).reduce(
+    ({ item, section }: { item: SongRow; section: SectionData }) => {
+      const rs = item.data;
+      const songItemId = `song-${rs.id}`;
+      const isSelected = selectedIds.has(songItemId);
+      const instrument = getInstrument(rs.source_instrument);
+      const chordCount = (rs.lines ?? []).reduce(
         (acc: number, l: LyricLine) => acc + (l.chords?.length ?? 0),
         0
       );
+      const isInsideFolder = !!section.folderId;
 
       return (
         <TouchableOpacity
-          style={[styles.itemCard, isSelected && styles.itemCardSelected]}
-          onPress={() => handleItemPress(item)}
-          onLongPress={() => handleItemLongPress(item)}
+          style={[
+            styles.songCard,
+            isInsideFolder && styles.songCardIndented,
+            isSelected && styles.songCardSelected,
+          ]}
+          onPress={() => {
+            if (selectionMode) {
+              toggleSelection(songItemId);
+            } else {
+              handleImportSong(rs);
+            }
+          }}
+          onLongPress={() => handleLongPress(songItemId)}
           activeOpacity={0.7}
           delayLongPress={400}
         >
@@ -315,24 +462,27 @@ export default function ExploreUserScreen() {
           <View style={styles.songIcon}>
             <Music color={Colors.primary} size={18} />
           </View>
-          <View style={styles.itemContent}>
-            <Text style={styles.itemTitle} numberOfLines={1}>
-              {item.data.title}
+          <View style={styles.songContent}>
+            <Text style={styles.songTitle} numberOfLines={1}>
+              {rs.title}
             </Text>
-            <Text style={styles.itemSubtitle} numberOfLines={1}>
-              {item.data.artist}
-            </Text>
+            {rs.artist ? (
+              <Text style={styles.songArtist} numberOfLines={1}>
+                {rs.artist}
+              </Text>
+            ) : null}
             <View style={styles.metaRow}>
-              <Text style={styles.itemMeta}>{instrument.shortName}</Text>
+              <Text style={styles.songMeta}>{instrument.shortName}</Text>
               <View style={styles.dot} />
-              <Text style={styles.itemMeta}>{chordCount} akkoorden</Text>
+              <Text style={styles.songMeta}>{chordCount} akkoorden</Text>
             </View>
           </View>
           {!selectionMode && (
             <TouchableOpacity
               style={styles.importButton}
-              onPress={() => handleImportSong(item.data)}
+              onPress={() => handleImportSong(rs)}
               activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <Download color={Colors.accent} size={16} />
             </TouchableOpacity>
@@ -340,8 +490,10 @@ export default function ExploreUserScreen() {
         </TouchableOpacity>
       );
     },
-    [selectedIds, selectionMode, handleItemPress, handleItemLongPress, handleImportFolder, handleImportSong]
+    [selectedIds, selectionMode, toggleSelection, handleLongPress, handleImportSong]
   );
+
+  const allEmpty = sections.length === 0 || sections.every((s) => s.data.length === 0 && !s.folderId);
 
   return (
     <View style={styles.container}>
@@ -364,37 +516,38 @@ export default function ExploreUserScreen() {
         </View>
         <Text style={styles.profileUsername}>{username ?? 'Gebruiker'}</Text>
         <Text style={styles.profileStats}>
-          {(remoteFolders ?? []).length} map{(remoteFolders ?? []).length !== 1 ? 'pen' : ''} · {(remoteSongs ?? []).length} nummer{(remoteSongs ?? []).length !== 1 ? 's' : ''}
+          {totalPublicFolders} map{totalPublicFolders !== 1 ? 'pen' : ''} · {totalPublicSongs} nummer{totalPublicSongs !== 1 ? 's' : ''}
         </Text>
+        <View style={styles.publicBadge}>
+          <Lock color={Colors.textMuted} size={10} />
+          <Text style={styles.publicBadgeText}>Alleen publieke items zichtbaar</Text>
+        </View>
       </View>
 
       {isLoading ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={Colors.primary} />
         </View>
+      ) : allEmpty && remoteFolders.length === 0 ? (
+        <View style={styles.emptyContainer}>
+          <Music color={Colors.textMuted} size={40} />
+          <Text style={styles.emptyText}>
+            Deze gebruiker heeft nog geen publieke nummers
+          </Text>
+        </View>
       ) : (
-        <FlatList
-          data={listData}
+        <SectionList
+          sections={sections}
+          renderSectionHeader={renderSectionHeader}
           renderItem={renderItem}
-          keyExtractor={(item) =>
-            item.type === 'folder' ? `folder-${item.data.id}` : `song-${item.data.id}`
-          }
+          keyExtractor={(item) => `song-${item.data.id}`}
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Music color={Colors.textMuted} size={40} />
-              <Text style={styles.emptyText}>
-                Deze gebruiker heeft nog geen nummers
-              </Text>
-            </View>
-          }
+          stickySectionHeadersEnabled={false}
           ListHeaderComponent={
-            listData.length > 0 ? (
-              <Text style={styles.listHint}>
-                Tik om te importeren · Lang indrukken voor meerdere selectie
-              </Text>
-            ) : null
+            <Text style={styles.listHint}>
+              Tik op map om te openen · Lang indrukken voor meerdere selectie
+            </Text>
           }
         />
       )}
@@ -427,7 +580,7 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   profileHeader: {
-    alignItems: 'center',
+    alignItems: 'center' as const,
     paddingVertical: 20,
     paddingHorizontal: 16,
     borderBottomWidth: 1,
@@ -438,8 +591,8 @@ const styles = StyleSheet.create({
     height: 64,
     borderRadius: 32,
     backgroundColor: Colors.primaryMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
     marginBottom: 10,
   },
   profileUsername: {
@@ -452,10 +605,24 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: Colors.textSecondary,
   },
+  publicBadge: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 4,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    backgroundColor: Colors.surface,
+    borderRadius: 8,
+  },
+  publicBadgeText: {
+    fontSize: 11,
+    color: Colors.textMuted,
+  },
   loadingContainer: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
   },
   list: {
     paddingTop: 4,
@@ -464,21 +631,83 @@ const styles = StyleSheet.create({
   listHint: {
     fontSize: 12,
     color: Colors.textMuted,
-    textAlign: 'center',
+    textAlign: 'center' as const,
     paddingVertical: 10,
   },
-  itemCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  looseSectionHeader: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 6,
+    marginHorizontal: 20,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  looseSectionTitle: {
+    fontSize: 12,
+    fontWeight: '600' as const,
+    color: Colors.textMuted,
+    textTransform: 'uppercase' as const,
+    letterSpacing: 0.5,
+  },
+  folderCard: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
     backgroundColor: Colors.card,
     marginHorizontal: 16,
-    marginBottom: 8,
+    marginTop: 8,
+    marginBottom: 4,
     borderRadius: 14,
     padding: 14,
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  itemCardSelected: {
+  folderCardSelected: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primaryMuted,
+  },
+  folderIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: Colors.accentMuted,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    marginRight: 12,
+  },
+  folderContent: {
+    flex: 1,
+  },
+  folderTitle: {
+    fontSize: 16,
+    fontWeight: '600' as const,
+    color: Colors.text,
+    marginBottom: 2,
+  },
+  folderMeta: {
+    fontSize: 12,
+    color: Colors.textMuted,
+  },
+  chevronWrap: {
+    marginLeft: 4,
+    padding: 4,
+  },
+  songCard: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    backgroundColor: Colors.card,
+    marginHorizontal: 16,
+    marginBottom: 6,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  songCardIndented: {
+    marginLeft: 32,
+    marginRight: 16,
+    borderColor: Colors.accentMuted,
+  },
+  songCardSelected: {
     borderColor: Colors.primary,
     backgroundColor: Colors.primaryMuted,
   },
@@ -489,49 +718,40 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: Colors.textMuted,
     marginRight: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
   },
   checkboxSelected: {
     borderColor: Colors.primary,
-  },
-  folderIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: Colors.accentMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
   },
   songIcon: {
     width: 42,
     height: 42,
     borderRadius: 12,
     backgroundColor: Colors.primaryMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
     marginRight: 12,
   },
-  itemContent: {
+  songContent: {
     flex: 1,
   },
-  itemTitle: {
-    fontSize: 16,
+  songTitle: {
+    fontSize: 15,
     fontWeight: '600' as const,
     color: Colors.text,
     marginBottom: 2,
   },
-  itemSubtitle: {
+  songArtist: {
     fontSize: 13,
     color: Colors.textSecondary,
     marginBottom: 3,
   },
   metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
   },
-  itemMeta: {
+  songMeta: {
     fontSize: 12,
     color: Colors.textMuted,
   },
@@ -547,29 +767,29 @@ const styles = StyleSheet.create({
     height: 38,
     borderRadius: 12,
     backgroundColor: Colors.accentMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
     marginLeft: 8,
   },
   emptyContainer: {
     paddingTop: 60,
-    alignItems: 'center',
+    alignItems: 'center' as const,
     gap: 12,
   },
   emptyText: {
     fontSize: 15,
     color: Colors.textMuted,
-    textAlign: 'center',
+    textAlign: 'center' as const,
     paddingHorizontal: 40,
   },
   selectionBar: {
-    position: 'absolute',
+    position: 'absolute' as const,
     bottom: 0,
     left: 0,
     right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
     backgroundColor: Colors.surface,
     borderTopWidth: 1,
     borderTopColor: Colors.border,
@@ -583,8 +803,8 @@ const styles = StyleSheet.create({
     color: Colors.text,
   },
   importSelectedButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
     backgroundColor: Colors.primary,
     paddingHorizontal: 18,
     paddingVertical: 10,

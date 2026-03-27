@@ -9,7 +9,7 @@ import {
   Platform,
 } from 'react-native';
 import { useRouter, useLocalSearchParams, Stack } from 'expo-router';
-import { X, Check, FolderOpen } from 'lucide-react-native';
+import { X, Check, FolderOpen, Lock, Unlock } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import Colors from '@/constants/colors';
 import { useSongs } from '@/hooks/useSongsContext';
@@ -22,6 +22,7 @@ export default function CreateFolderScreen() {
   const editingFolder = editId ? folders.find((f) => f.id === editId) ?? null : null;
 
   const [name, setName] = useState(editingFolder?.name ?? '');
+  const [isPublic, setIsPublic] = useState(editingFolder?.isPublic ?? false);
   const [selectedSongIds, setSelectedSongIds] = useState<Set<string>>(() => {
     if (editingFolder) {
       return new Set(songs.filter((s) => s.folderIds.includes(editingFolder.id)).map((s) => s.id));
@@ -50,7 +51,7 @@ export default function CreateFolderScreen() {
     if (!canSave) return;
 
     if (editingFolder) {
-      updateFolder(editingFolder.id, { name: name.trim() });
+      updateFolder(editingFolder.id, { name: name.trim(), isPublic });
       songs.forEach((song) => {
         if (song.folderIds.includes(editingFolder.id) && !selectedSongIds.has(song.id)) {
           updateSong(song.id, { folderIds: song.folderIds.filter((fid) => fid !== editingFolder.id) });
@@ -64,7 +65,7 @@ export default function CreateFolderScreen() {
       });
       console.log('[CreateFolder] Updated folder:', editingFolder.id);
     } else {
-      const folderId = addFolder(name.trim(), false);
+      const folderId = addFolder(name.trim(), isPublic);
       selectedSongIds.forEach((songId) => {
         const song = songs.find((s) => s.id === songId);
         if (song) {
@@ -78,7 +79,7 @@ export default function CreateFolderScreen() {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
     router.back();
-  }, [canSave, name, addFolder, updateFolder, selectedSongIds, updateSong, editingFolder, songs, router]);
+  }, [canSave, name, isPublic, addFolder, updateFolder, selectedSongIds, updateSong, editingFolder, songs, router]);
 
   return (
     <View style={styles.container}>
@@ -118,6 +119,30 @@ export default function CreateFolderScreen() {
               testID="folder-name-input"
             />
           </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Zichtbaarheid</Text>
+          <TouchableOpacity
+            style={[styles.visibilityToggle, isPublic && styles.visibilityTogglePublic]}
+            onPress={() => {
+              setIsPublic((v) => !v);
+              if (Platform.OS !== 'web') {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              }
+            }}
+            activeOpacity={0.7}
+            testID="folder-visibility-toggle"
+          >
+            {isPublic ? (
+              <Unlock color={Colors.success} size={18} />
+            ) : (
+              <Lock color={Colors.textMuted} size={18} />
+            )}
+            <Text style={[styles.visibilityText, isPublic && styles.visibilityTextPublic]}>
+              {isPublic ? 'Zichtbaar voor iedereen' : 'Alleen voor jou'}
+            </Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.section}>
@@ -257,5 +282,28 @@ const styles = StyleSheet.create({
   checkboxSelected: {
     backgroundColor: Colors.primary,
     borderColor: Colors.primary,
+  },
+  visibilityToggle: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 10,
+    backgroundColor: Colors.card,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    height: 52,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+  },
+  visibilityTogglePublic: {
+    borderColor: Colors.success,
+    backgroundColor: Colors.successMuted,
+  },
+  visibilityText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.textMuted,
+  },
+  visibilityTextPublic: {
+    color: Colors.success,
   },
 });

@@ -45,7 +45,7 @@ interface PopularSong {
 export default function ExploreScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { importSong } = useSongs();
+  const { importSong, songs: localSongs, deleteSong } = useSongs();
   const [activeTab, setActiveTab] = useState<TabKey>('songs');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -76,7 +76,8 @@ export default function ExploreScreen() {
       console.log('[Explore] Fetching popular songs...');
       const { data: allSongs, error } = await supabase
         .from('songs')
-        .select('id, title, artist, source_instrument, lines, user_id');
+        .select('id, title, artist, source_instrument, lines, user_id')
+        .eq('is_public', true);
 
       if (error) {
         console.log('[Explore] Popular songs error:', error.message);
@@ -173,7 +174,51 @@ export default function ExploreScreen() {
     });
   }, [router]);
 
+  const findDuplicateSong = useCallback((title: string): Song | null => {
+    return localSongs.find((ls) => ls.title.toLowerCase() === title.toLowerCase()) ?? null;
+  }, [localSongs]);
+
   const handleImportPopularSong = useCallback((song: PopularSong) => {
+    const makeSong = (): Song => ({
+      id: song.original_id,
+      title: song.title,
+      artist: song.artist,
+      sourceInstrument: song.source_instrument,
+      lines: song.lines ?? [],
+      folderIds: [],
+      isPublic: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    });
+
+    const duplicate = findDuplicateSong(song.title);
+
+    if (duplicate) {
+      Alert.alert(
+        'Nummer al geïmporteerd',
+        `Je hebt "${song.title}" al in je library. Wat wil je doen?`,
+        [
+          {
+            text: 'Importeer & verwijder oude',
+            onPress: () => {
+              deleteSong(duplicate.id);
+              importSong(makeSong());
+              Alert.alert('Gelukt', 'Oud nummer verwijderd en opnieuw geïmporteerd!');
+            },
+          },
+          {
+            text: 'Importeer & behoud oude',
+            onPress: () => {
+              importSong(makeSong());
+              Alert.alert('Gelukt', 'Nummer toegevoegd aan je library!');
+            },
+          },
+          { text: 'Annuleer', style: 'cancel' },
+        ]
+      );
+      return;
+    }
+
     Alert.alert(
       'Importeer nummer',
       `"${song.title}" van ${song.artist} toevoegen aan je library?`,
@@ -182,24 +227,13 @@ export default function ExploreScreen() {
         {
           text: 'Importeer',
           onPress: () => {
-            const localSong: Song = {
-              id: song.original_id,
-              title: song.title,
-              artist: song.artist,
-              sourceInstrument: song.source_instrument,
-              lines: song.lines ?? [],
-              folderIds: [],
-              isPublic: false,
-              createdAt: Date.now(),
-              updatedAt: Date.now(),
-            };
-            importSong(localSong);
+            importSong(makeSong());
             Alert.alert('Gelukt', 'Nummer toegevoegd aan je library!');
           },
         },
       ]
     );
-  }, [importSong]);
+  }, [importSong, findDuplicateSong, deleteSong]);
 
   const renderPopularSong = useCallback(
     ({ item, index }: { item: PopularSong; index: number }) => {

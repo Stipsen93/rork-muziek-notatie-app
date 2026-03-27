@@ -29,6 +29,8 @@ import {
   ScanLine,
   Camera,
   Image as ImageIcon,
+  Lock,
+  Unlock,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
@@ -234,6 +236,7 @@ export default function AddSongScreen() {
   const [showInstrumentModal, setShowInstrumentModal] = useState(false);
   const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>(paramFolderId ? [paramFolderId] : []);
   const [showFolderModal, setShowFolderModal] = useState(false);
+  const [isPublic, setIsPublic] = useState(editingSong?.isPublic ?? false);
 
   const [lyricsLines, setLyricsLines] = useState<EditorLine[]>([]);
   const [chordOnlyLines, setChordOnlyLines] = useState<EditorLine[]>([]);
@@ -262,6 +265,7 @@ export default function AddSongScreen() {
       setTitle(editingSong.title);
       setSelectedInstrument(editingSong.sourceInstrument);
       setSelectedFolderIds(editingSong.folderIds ?? []);
+      setIsPublic(editingSong.isPublic ?? false);
       const editorLines = songToEditorLines(editingSong);
       const hasLyrics = editingSong.lines.some((l) => l.text.trim().length > 0);
       if (hasLyrics) {
@@ -625,18 +629,22 @@ export default function AddSongScreen() {
         title: title.trim(),
         sourceInstrument: selectedInstrument,
         folderIds: selectedFolderIds,
+        isPublic,
         lines,
       });
       console.log('[AddSong] Updated song:', editingSong.id);
     } else {
-      addSong(title.trim(), '', selectedInstrument, lines, selectedFolderIds);
+      const songId = addSong(title.trim(), '', selectedInstrument, lines, selectedFolderIds);
+      if (songId && isPublic) {
+        updateSong(songId, { isPublic: true });
+      }
       console.log('[AddSong] Created new song');
     }
     if (Platform.OS !== 'web') {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }
     router.back();
-  }, [canSave, selectedInstrument, selectedFolderIds, lyricsMode, lyricsLines, chordOnlyLines, title, addSong, updateSong, editingSong, router]);
+  }, [canSave, selectedInstrument, selectedFolderIds, isPublic, lyricsMode, lyricsLines, chordOnlyLines, title, addSong, updateSong, editingSong, router]);
 
   const instrumentSections = Object.entries(groupedInstruments);
 
@@ -759,6 +767,30 @@ export default function AddSongScreen() {
         onScrollBeginDrag={clearSelection}
         automaticallyAdjustKeyboardInsets
       >
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Zichtbaarheid</Text>
+          <TouchableOpacity
+            style={[styles.visibilityToggle, isPublic && styles.visibilityTogglePublic]}
+            onPress={() => {
+              setIsPublic((v) => !v);
+              if (Platform.OS !== 'web') {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              }
+            }}
+            activeOpacity={0.7}
+            testID="visibility-toggle"
+          >
+            {isPublic ? (
+              <Unlock color={Colors.success} size={18} />
+            ) : (
+              <Lock color={Colors.textMuted} size={18} />
+            )}
+            <Text style={[styles.visibilityText, isPublic && styles.visibilityTextPublic]}>
+              {isPublic ? 'Zichtbaar voor iedereen' : 'Alleen voor jou'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>Song Title</Text>
           <View style={styles.inputContainer}>
@@ -1848,5 +1880,28 @@ const styles = StyleSheet.create({
   scanningSubtext: {
     fontSize: 13,
     color: Colors.textMuted,
+  },
+  visibilityToggle: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 10,
+    backgroundColor: Colors.card,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    height: 52,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+  },
+  visibilityTogglePublic: {
+    borderColor: Colors.success,
+    backgroundColor: Colors.successMuted,
+  },
+  visibilityText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.textMuted,
+  },
+  visibilityTextPublic: {
+    color: Colors.success,
   },
 });
