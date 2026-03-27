@@ -20,22 +20,22 @@ alter table public.profiles enable row level security;
 
 -- 3. RLS Policies
 
--- Users can read their own profile
+drop policy if exists "Users can view own profile" on public.profiles;
 create policy "Users can view own profile"
   on public.profiles for select
   using (auth.uid() = id);
 
--- Users can insert their own profile (during registration)
+drop policy if exists "Users can insert own profile" on public.profiles;
 create policy "Users can insert own profile"
   on public.profiles for insert
   with check (auth.uid() = id);
 
--- Users can update their own profile
+drop policy if exists "Users can update own profile" on public.profiles;
 create policy "Users can update own profile"
   on public.profiles for update
   using (auth.uid() = id);
 
--- Allow reading any profile username (for username uniqueness check)
+drop policy if exists "Anyone can check username availability" on public.profiles;
 create policy "Anyone can check username availability"
   on public.profiles for select
   using (true);
@@ -49,6 +49,7 @@ begin
 end;
 $$ language plpgsql;
 
+drop trigger if exists on_profile_updated on public.profiles;
 create trigger on_profile_updated
   before update on public.profiles
   for each row execute procedure public.handle_updated_at();
@@ -69,6 +70,7 @@ begin
 end;
 $$ language plpgsql security definer;
 
+drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
@@ -89,18 +91,22 @@ create table if not exists public.songs (
 
 alter table public.songs enable row level security;
 
+drop policy if exists "Authenticated users can view all songs" on public.songs;
 create policy "Authenticated users can view all songs"
   on public.songs for select
   using (auth.role() = 'authenticated');
 
+drop policy if exists "Users can insert own songs" on public.songs;
 create policy "Users can insert own songs"
   on public.songs for insert
   with check (auth.uid() = user_id);
 
+drop policy if exists "Users can update own songs" on public.songs;
 create policy "Users can update own songs"
   on public.songs for update
   using (auth.uid() = user_id);
 
+drop policy if exists "Users can delete own songs" on public.songs;
 create policy "Users can delete own songs"
   on public.songs for delete
   using (auth.uid() = user_id);
@@ -116,23 +122,28 @@ create table if not exists public.folders (
 
 alter table public.folders enable row level security;
 
+drop policy if exists "Authenticated users can view all folders" on public.folders;
 create policy "Authenticated users can view all folders"
   on public.folders for select
   using (auth.role() = 'authenticated');
 
+drop policy if exists "Users can insert own folders" on public.folders;
 create policy "Users can insert own folders"
   on public.folders for insert
   with check (auth.uid() = user_id);
 
+drop policy if exists "Users can update own folders" on public.folders;
 create policy "Users can update own folders"
   on public.folders for update
   using (auth.uid() = user_id);
 
+drop policy if exists "Users can delete own folders" on public.folders;
 create policy "Users can delete own folders"
   on public.folders for delete
   using (auth.uid() = user_id);
 
 -- 8. Updated_at triggers for songs and folders
+drop trigger if exists on_song_updated on public.songs;
 create trigger on_song_updated
   before update on public.songs
   for each row execute procedure public.handle_updated_at();
