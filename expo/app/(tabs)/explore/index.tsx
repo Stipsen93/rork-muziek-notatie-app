@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  RefreshControl,
 } from 'react-native';
 import { Search, User, ChevronRight, Music, TrendingUp, Users, Download } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
@@ -306,6 +307,14 @@ export default function ExploreScreen() {
               keyExtractor={(item, index) => `${item.original_id}-${index}`}
               contentContainerStyle={styles.list}
               showsVerticalScrollIndicator={false}
+              refreshControl={
+                <RefreshControl
+                  refreshing={popularSongsQuery.isRefetching}
+                  onRefresh={() => popularSongsQuery.refetch()}
+                  tintColor={Colors.primary}
+                  colors={[Colors.primary]}
+                />
+              }
               ListEmptyComponent={
                 <View style={styles.emptyContainer}>
                   <Music color={Colors.textMuted} size={40} />
@@ -349,6 +358,14 @@ export default function ExploreScreen() {
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.list}
               showsVerticalScrollIndicator={false}
+              refreshControl={
+                <RefreshControl
+                  refreshing={usersQuery.isRefetching}
+                  onRefresh={() => usersQuery.refetch()}
+                  tintColor={Colors.primary}
+                  colors={[Colors.primary]}
+                />
+              }
               ListEmptyComponent={
                 <View style={styles.emptyContainer}>
                   <User color={Colors.textMuted} size={40} />
