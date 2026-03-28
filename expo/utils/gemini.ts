@@ -1,4 +1,4 @@
-const GEMINI_API_KEY = 'AIzaSyD6Qnhqi1ALzpFGPzDd9M5cAzHlAq3zkz8';
+const GEMINI_API_KEY = 'AIzaSyC-5FoQ8mx8NkFlfczSlqMWAwkQ8p83IlQ';
 const GEMINI_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
 
 export interface ScannedLine {
