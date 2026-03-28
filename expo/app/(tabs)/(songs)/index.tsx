@@ -438,10 +438,21 @@ export default function SongsScreen() {
 
   const displayedSongs = useMemo(() => {
     if (search.trim()) {
-      return filteredSongs.filter((s) => s.folderIds.length === 0);
+      return filteredSongs;
     }
     return unfiledSongs;
   }, [search, filteredSongs, unfiledSongs]);
+
+  const getFolderBreadcrumb = useCallback(
+    (folderIds: string[]) => {
+      if (folderIds.length === 0) return undefined;
+      return folders
+        .filter((f) => folderIds.includes(f.id))
+        .map((f) => f.name)
+        .join(' › ');
+    },
+    [folders]
+  );
 
   const listData = useMemo(() => {
     const result: Array<{ type: 'folder'; data: Folder } | { type: 'song'; data: Song }> = [];
@@ -476,16 +487,18 @@ export default function SongsScreen() {
         );
       }
       const song = item.data;
+      const isSearching = search.trim().length > 0;
+      const breadcrumb = isSearching ? getFolderBreadcrumb(song.folderIds) : getFolderNames(song.folderIds);
       return (
         <SongCard
           song={song}
           onPress={() => handleSongPress(song)}
-          showFolder
-          folderName={getFolderNames(song.folderIds)}
+          showFolder={isSearching ? song.folderIds.length > 0 : true}
+          folderName={breadcrumb}
         />
       );
     },
-    [handleSongPress, handleFolderPress, getFolderNames, songs, t.song, t.songPlural]
+    [handleSongPress, handleFolderPress, getFolderNames, getFolderBreadcrumb, songs, search, t.song, t.songPlural]
   );
 
   const renderEmpty = useCallback(
