@@ -83,6 +83,49 @@ function transposeQualityBassNote(
   return beforeSlash + '/' + newBassRoot + bassParsed.quality;
 }
 
+function splitConcatenatedNotes(input: string): string[] | null {
+  const notes: string[] = [];
+  let i = 0;
+  while (i < input.length) {
+    const ch = input[i].toUpperCase();
+    if (ch >= 'A' && ch <= 'G') {
+      let note = ch;
+      if (i + 1 < input.length && (input[i + 1] === '#' || input[i + 1] === 'b')) {
+        note += input[i + 1];
+        i += 2;
+      } else {
+        i += 1;
+      }
+      if (noteToIndex(note) !== -1) {
+        notes.push(note);
+      } else {
+        return null;
+      }
+    } else {
+      return null;
+    }
+  }
+  return notes.length > 1 ? notes : null;
+}
+
+function isOnlyNotes(quality: string): boolean {
+  if (!quality || quality.length === 0) return false;
+  let i = 0;
+  while (i < quality.length) {
+    const ch = quality[i].toUpperCase();
+    if (ch >= 'A' && ch <= 'G') {
+      if (i + 1 < quality.length && (quality[i + 1] === '#' || quality[i + 1] === 'b')) {
+        i += 2;
+      } else {
+        i += 1;
+      }
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function transposeChord(
   chord: string,
   fromInstrumentKey: string,
@@ -91,14 +134,31 @@ export function transposeChord(
   if (fromInstrumentKey === toInstrumentKey) return chord;
 
   const normalized = normalizeChordString(chord);
+  
+  const fromInst = getInstrument(fromInstrumentKey);
+  const toInst = getInstrument(toInstrumentKey);
+
+  const concatenated = splitConcatenatedNotes(normalized);
+  if (concatenated) {
+    return concatenated
+      .map((note) => transposeSingleNote(note, fromInst.concertOffset, toInst.concertOffset))
+      .join('');
+  }
+
   const parsed = parseChord(normalized);
   if (!parsed) {
     console.log('[Transpose] Could not parse chord:', JSON.stringify(chord));
     return chord;
   }
 
-  const fromInst = getInstrument(fromInstrumentKey);
-  const toInst = getInstrument(toInstrumentKey);
+  if (parsed.quality && isOnlyNotes(parsed.quality)) {
+    const allNotes = splitConcatenatedNotes(normalized);
+    if (allNotes) {
+      return allNotes
+        .map((note) => transposeSingleNote(note, fromInst.concertOffset, toInst.concertOffset))
+        .join('');
+    }
+  }
 
   const newRoot = transposeSingleNote(parsed.root, fromInst.concertOffset, toInst.concertOffset);
   const newQuality = transposeQualityBassNote(parsed.quality, fromInst.concertOffset, toInst.concertOffset);
