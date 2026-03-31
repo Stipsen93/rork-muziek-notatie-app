@@ -44,7 +44,7 @@ import { useSongs } from '@/hooks/useSongsContext';
 import { useLanguage } from '@/hooks/useLanguageContext';
 import { generateId } from '@/utils/helpers';
 import { Song } from '@/types/music';
-import { scanSheetMusic, ScanResult } from '@/utils/openai';
+import { scanSheetMusic, ScanResult } from '@/utils/gemini';
 
 
 const BASE_NOTES = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
