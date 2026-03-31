@@ -27,12 +27,20 @@ function ChordDisplayInner({ lines, sourceInstrument, viewInstrument }: ChordDis
   const transposedLines = useMemo(() => {
     const effectiveWidth = containerWidth > 0 ? containerWidth : 300;
     return lines.map((line) => {
-      const virtualText = line.text || '1 2 3 4';
-      const totalLen = virtualText.length;
+      const isNoLyrics = !line.text || !line.text.trim();
+      const totalLen = isNoLyrics
+        ? Math.max(1, line.chords.length)
+        : line.text.length || 1;
 
       const chords = line.chords
-        .map((c) => {
-          const fraction = totalLen > 0 ? Math.min(1, Math.max(0, c.charIndex / totalLen)) : 0;
+        .map((c, idx) => {
+          let fraction: number;
+          if (isNoLyrics) {
+            const count = line.chords.length;
+            fraction = count <= 1 ? 0 : (idx / count) * 0.92;
+          } else {
+            fraction = totalLen > 0 ? Math.min(1, Math.max(0, c.charIndex / totalLen)) : 0;
+          }
           return {
             ...c,
             chord: transposeChord(c.chord, sourceInstrument, viewInstrument),

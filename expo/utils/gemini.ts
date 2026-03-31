@@ -44,9 +44,11 @@ IMPORTANT RULES:
 - Notes/chords should be standard notation: C, D, E, F, G, A, B with optional #, b, m suffixes
 - Split combined notes: "GG" → two "G", "F#F#" → two "F#", "AAAA" → four "A", "F#F#F#" → three "F#"
 - charIndex is the character position in the lyrics text where the chord appears above
-- If no lyrics, set text to "" and space charIndex values evenly (0, 4, 8, 12...)
+- If no lyrics, set text to "" and set charIndex to the 0-based sequential index (0, 1, 2, 3, 4, 5, 6, 7)
+- MAXIMUM 8 chords/notes per line entry. If a visual row has more than 8 notes, split into multiple line entries of max 8 each
+- Keep lines short enough to be readable on a mobile screen (prefer 4-8 chords per line)
 - Group notes by their visual line/row/column in the sheet music
-- Each visual row of notes should be one line entry
+- Each visual row of notes should be one or more line entries (split if >8 notes)
 - Return ONLY valid JSON, no markdown
 
 Return format:

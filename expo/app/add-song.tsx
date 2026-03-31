@@ -552,16 +552,31 @@ export default function AddSongScreen() {
       setTitle(result.title);
     }
 
-    const editorLines: EditorLine[] = result.lines.map((line) => {
+    const MAX_CHORDS_PER_SCAN_LINE = 8;
+
+    const rawEditorLines: EditorLine[] = result.lines.map((line) => {
       const text = line.text || '';
       const words = text ? text.split(/\s+/).filter(Boolean) : ['1', '2', '3', '4'];
-      const totalLen = text.length || (words.join(' ')).length;
 
-      const chords: EditorChord[] = line.chords.map((c) => ({
-        id: generateId(),
-        chord: c.chord,
-        position: totalLen > 0 ? Math.min(0.95, Math.max(0, c.charIndex / Math.max(totalLen, 1))) : 0,
-      }));
+      let chords: EditorChord[];
+      if (!result.hasLyrics || !text.trim()) {
+        chords = line.chords.map((c, idx) => {
+          const count = line.chords.length;
+          const position = count <= 1 ? 0 : Math.min(0.92, (idx / count) * 0.92);
+          return {
+            id: generateId(),
+            chord: c.chord,
+            position,
+          };
+        });
+      } else {
+        const totalLen = Math.max(text.length, 1);
+        chords = line.chords.map((c) => ({
+          id: generateId(),
+          chord: c.chord,
+          position: Math.min(0.95, Math.max(0, c.charIndex / totalLen)),
+        }));
+      }
 
       return {
         id: generateId(),
@@ -571,6 +586,28 @@ export default function AddSongScreen() {
       };
     });
 
+    const editorLines: EditorLine[] = [];
+    for (const line of rawEditorLines) {
+      if (line.chords.length <= MAX_CHORDS_PER_SCAN_LINE) {
+        editorLines.push(line);
+      } else {
+        for (let i = 0; i < line.chords.length; i += MAX_CHORDS_PER_SCAN_LINE) {
+          const chunk = line.chords.slice(i, i + MAX_CHORDS_PER_SCAN_LINE);
+          const redistributed = chunk.map((c, idx) => ({
+            ...c,
+            id: generateId(),
+            position: chunk.length <= 1 ? 0 : Math.min(0.92, (idx / chunk.length) * 0.92),
+          }));
+          editorLines.push({
+            id: generateId(),
+            text: i === 0 ? line.text : '',
+            words: i === 0 ? line.words : ['1', '2', '3', '4'],
+            chords: redistributed,
+          });
+        }
+      }
+    }
+
     if (result.hasLyrics) {
       setLyricsMode('with');
       setLyricsLines((prev) => [...prev, ...editorLines]);
@@ -579,7 +616,7 @@ export default function AddSongScreen() {
       setChordOnlyLines((prev) => [...prev, ...editorLines]);
     }
 
-    console.log('[AddSong] Applied scan result:', editorLines.length, 'lines');
+    console.log('[AddSong] Applied scan result:', editorLines.length, 'lines (from', result.lines.length, 'raw)');
   }, [title]);
 
   const handleScanFromCamera = useCallback(async () => {
