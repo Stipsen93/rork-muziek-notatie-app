@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Music Practice App",
-    "slug": "ahyqdgaftevkduiuc50ul",
+    "slug": "muzieknotatie",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -15,14 +15,14 @@
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "app.rork.ahyqdgaftevkduiuc50ul"
+      "bundleIdentifier": "com.muzieknotatie"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
-      "package": "app.rork.ahyqdgaftevkduiuc50ul"
+      "package": "com.muzieknotatie"
     },
     "web": {
       "favicon": "./assets/images/favicon.png"
@@ -39,6 +39,14 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "origin": "https://rork.com/"
+      },
+      "eas": {
+        "projectId": "5c41b961-4086-49ee-a196-4e4a3f8e0389"
+      }
     }
   }
 }

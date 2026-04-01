@@ -3,10 +3,16 @@
   "main": "expo-router/entry",
   "version": "1.0.0",
   "scripts": {
-    "start": "bunx rork start -p ahyqdgaftevkduiuc50ul --tunnel",
-    "start-web": "bunx rork start -p ahyqdgaftevkduiuc50ul --web --tunnel",
-    "start-web-dev": "DEBUG=expo* bunx rork start -p ahyqdgaftevkduiuc50ul --web --tunnel",
-    "lint": "expo lint"
+    "start": "bunx rork start -p muzieknotatie --tunnel",
+    "start-web": "bunx rork start -p muzieknotatie --web --tunnel",
+    "start-web-dev": "DEBUG=expo* bunx rork start -p muzieknotatie --web --tunnel",
+    "lint": "expo lint",
+    "android:release-apk": "cd android && ./gradlew assembleRelease && echo '✅ APK location: app/build/outputs/apk/release/app-release.apk'",
+    "android:release-aab": "cd android && ./gradlew bundleRelease && echo '✅ AAB location: app/build/outputs/bundle/release/app-release.aab'",
+    "android:clean": "cd android && ./gradlew clean",
+    "android:keystore": "cd android && ./generate-keystore.sh",
+    "android": "expo run:android",
+    "ios": "expo run:ios"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
