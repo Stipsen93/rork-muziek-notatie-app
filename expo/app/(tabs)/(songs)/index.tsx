@@ -680,7 +680,7 @@ export default function SongsScreen() {
           <TouchableOpacity
             style={styles.metronomeBtn}
             onPress={() => {
-              setShowTunerMetronome(true);
+              setShowTunerMetronome((prev) => !prev);
               if (Platform.OS !== 'web') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
             }}
             activeOpacity={0.8}

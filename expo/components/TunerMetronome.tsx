@@ -16,6 +16,10 @@ import { INSTRUMENTS } from '@/constants/instruments';
 import { useLanguage } from '@/hooks/useLanguageContext';
 import { Instrument } from '@/types/music';
 
+const WebView = Platform.OS !== 'web'
+  ? require('react-native-webview').default
+  : null;
+
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 const PANEL_HEIGHT = SCREEN_HEIGHT * 0.56;
 
@@ -105,6 +109,118 @@ function noteFromFrequency(
   return { note: noteName, octave, cents };
 }
 
+const TUNER_HTML = `
+<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body>
+<script>
+var audioCtx = null;
+var analyser = null;
+var mediaStream = null;
+var rafId = 0;
+var running = false;
+var concertOffset = 0;
+
+var NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+
+function autoCorrelate(buf, sr) {
+  var size = buf.length;
+  var rms = 0;
+  for (var i = 0; i < size; i++) rms += buf[i] * buf[i];
+  rms = Math.sqrt(rms / size);
+  if (rms < 0.01) return -1;
+  var r1 = 0, r2 = size - 1, thresh = 0.2;
+  for (var i = 0; i < size / 2; i++) { if (Math.abs(buf[i]) < thresh) { r1 = i; break; } }
+  for (var i = 1; i < size / 2; i++) { if (Math.abs(buf[size - i]) < thresh) { r2 = size - i; break; } }
+  var b = buf.slice(r1, r2);
+  var len = b.length;
+  if (len < 2) return -1;
+  var c = new Float32Array(len);
+  for (var i = 0; i < len; i++) for (var j = 0; j < len - i; j++) c[i] += b[j] * b[j + i];
+  var d = 0;
+  while (d < len - 1 && c[d] > c[d + 1]) d++;
+  var maxVal = -1, maxPos = -1;
+  for (var i = d; i < len; i++) { if (c[i] > maxVal) { maxVal = c[i]; maxPos = i; } }
+  if (maxPos <= 0 || maxPos >= len - 1) return -1;
+  var x1 = c[maxPos - 1], x2 = c[maxPos], x3 = c[maxPos + 1];
+  var a2 = (x1 + x3 - 2 * x2) / 2, b2 = (x3 - x1) / 2;
+  var T0 = a2 !== 0 ? maxPos - b2 / (2 * a2) : maxPos;
+  return sr / T0;
+}
+
+function noteFromFreq(freq) {
+  var nn = 12 * Math.log2(freq / 440) + 69;
+  var rn = Math.round(nn);
+  var cents = Math.round((nn - rn) * 100);
+  var wn = rn - concertOffset;
+  var name = NOTE_NAMES[((wn % 12) + 12) % 12];
+  var oct = Math.floor(wn / 12) - 1;
+  return { note: name, octave: oct, cents: cents, frequency: Math.round(freq) };
+}
+
+function startListening() {
+  if (running) return;
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) { post({type:'error',msg:'No AudioContext'}); return; }
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream) {
+    audioCtx = new AC();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 4096;
+    mediaStream = stream;
+    var source = audioCtx.createMediaStreamSource(stream);
+    source.connect(analyser);
+    running = true;
+    post({type:'started'});
+    var buffer = new Float32Array(analyser.fftSize);
+    function detect() {
+      if (!running || !analyser) return;
+      analyser.getFloatTimeDomainData(buffer);
+      var freq = autoCorrelate(buffer, audioCtx.sampleRate);
+      if (freq > 50 && freq < 2000) {
+        var r = noteFromFreq(freq);
+        post({type:'pitch', note:r.note, octave:r.octave, cents:r.cents, frequency:r.frequency});
+      }
+      rafId = requestAnimationFrame(detect);
+    }
+    detect();
+  }).catch(function(err) {
+    post({type:'error',msg:err.message || 'Mic denied'});
+  });
+}
+
+function stopListening() {
+  running = false;
+  if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+  if (mediaStream) { mediaStream.getTracks().forEach(function(t){t.stop();}); mediaStream = null; }
+  if (audioCtx) { try { audioCtx.close(); } catch(e){} audioCtx = null; }
+  analyser = null;
+  post({type:'stopped'});
+}
+
+function post(data) {
+  window.ReactNativeWebView.postMessage(JSON.stringify(data));
+}
+
+document.addEventListener('message', function(e) {
+  try {
+    var msg = JSON.parse(e.data);
+    if (msg.action === 'start') { concertOffset = msg.concertOffset || 0; startListening(); }
+    else if (msg.action === 'stop') { stopListening(); }
+    else if (msg.action === 'setOffset') { concertOffset = msg.concertOffset || 0; }
+  } catch(ex){}
+});
+window.addEventListener('message', function(e) {
+  try {
+    var msg = JSON.parse(e.data);
+    if (msg.action === 'start') { concertOffset = msg.concertOffset || 0; startListening(); }
+    else if (msg.action === 'stop') { stopListening(); }
+    else if (msg.action === 'setOffset') { concertOffset = msg.concertOffset || 0; }
+  } catch(ex){}
+});
+</script>
+</body></html>
+`;
+
 export default function TunerMetronome({ visible, onClose }: Props) {
   const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<PanelTab>('tuner');
@@ -128,25 +244,28 @@ export default function TunerMetronome({ visible, onClose }: Props) {
   const rafIdRef = useRef<number>(0);
   const selectedInstrumentRef = useRef(selectedInstrument);
   const metronomeCtxRef = useRef<any>(null);
+  const webViewRef = useRef<any>(null);
 
   const cleanupTuner = useCallback(() => {
-    if (rafIdRef.current) {
-      cancelAnimationFrame(rafIdRef.current);
-      rafIdRef.current = 0;
-    }
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((track: any) => track.stop());
-      mediaStreamRef.current = null;
-    }
-    if (audioContextRef.current) {
-      try {
-        audioContextRef.current.close();
-      } catch (e) {
-        console.log('[Tuner] Close error:', e);
+    if (Platform.OS === 'web') {
+      if (rafIdRef.current) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = 0;
       }
-      audioContextRef.current = null;
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((track: any) => track.stop());
+        mediaStreamRef.current = null;
+      }
+      if (audioContextRef.current) {
+        try {
+          audioContextRef.current.close();
+        } catch (e) {
+          console.log('[Tuner] Close error:', e);
+        }
+        audioContextRef.current = null;
+      }
+      analyserRef.current = null;
     }
-    analyserRef.current = null;
   }, []);
 
   const cleanupMetronomeCtx = useCallback(() => {
@@ -162,7 +281,12 @@ export default function TunerMetronome({ visible, onClose }: Props) {
 
   useEffect(() => {
     selectedInstrumentRef.current = selectedInstrument;
-  }, [selectedInstrument]);
+    if (Platform.OS !== 'web' && webViewRef.current && isListening) {
+      webViewRef.current.postMessage(
+        JSON.stringify({ action: 'setOffset', concertOffset: selectedInstrument.concertOffset })
+      );
+    }
+  }, [selectedInstrument, isListening]);
 
   useEffect(() => {
     if (visible) {
@@ -188,7 +312,49 @@ export default function TunerMetronome({ visible, onClose }: Props) {
     };
   }, [cleanupTuner, cleanupMetronomeCtx]);
 
-  const stopTuner = useCallback(() => {
+  const stopTunerNative = useCallback(() => {
+    if (webViewRef.current) {
+      webViewRef.current.postMessage(JSON.stringify({ action: 'stop' }));
+    }
+    setIsListening(false);
+    setDetectedNote('--');
+    setCents(0);
+    setFrequency(0);
+  }, []);
+
+  const startTunerNative = useCallback(() => {
+    if (webViewRef.current) {
+      webViewRef.current.postMessage(
+        JSON.stringify({ action: 'start', concertOffset: selectedInstrumentRef.current.concertOffset })
+      );
+    }
+  }, []);
+
+  const handleWebViewMessage = useCallback((event: any) => {
+    try {
+      const data = JSON.parse(event.nativeEvent.data);
+      console.log('[Tuner Native] Message:', data.type);
+      if (data.type === 'started') {
+        setIsListening(true);
+      } else if (data.type === 'stopped') {
+        setIsListening(false);
+        setDetectedNote('--');
+        setCents(0);
+        setFrequency(0);
+      } else if (data.type === 'pitch') {
+        setDetectedNote(data.note);
+        setDetectedOctave(data.octave);
+        setCents(data.cents);
+        setFrequency(data.frequency);
+      } else if (data.type === 'error') {
+        console.log('[Tuner Native] Error:', data.msg);
+      }
+    } catch (e) {
+      console.log('[Tuner Native] Parse error:', e);
+    }
+  }, []);
+
+  const stopTunerWeb = useCallback(() => {
     cleanupTuner();
     setIsListening(false);
     setDetectedNote('--');
@@ -196,8 +362,7 @@ export default function TunerMetronome({ visible, onClose }: Props) {
     setFrequency(0);
   }, [cleanupTuner]);
 
-  const startTuner = useCallback(async () => {
-    if (Platform.OS !== 'web') return;
+  const startTunerWeb = useCallback(async () => {
     try {
       const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
       if (!AC) {
@@ -247,12 +412,20 @@ export default function TunerMetronome({ visible, onClose }: Props) {
   }, []);
 
   const toggleTuner = useCallback(() => {
-    if (isListening) {
-      stopTuner();
+    if (Platform.OS === 'web') {
+      if (isListening) {
+        stopTunerWeb();
+      } else {
+        void startTunerWeb();
+      }
     } else {
-      void startTuner();
+      if (isListening) {
+        stopTunerNative();
+      } else {
+        startTunerNative();
+      }
     }
-  }, [isListening, startTuner, stopTuner]);
+  }, [isListening, startTunerWeb, stopTunerWeb, startTunerNative, stopTunerNative]);
 
   const playClick = useCallback((accent: boolean) => {
     if (Platform.OS !== 'web') {
@@ -324,11 +497,15 @@ export default function TunerMetronome({ visible, onClose }: Props) {
   }, []);
 
   const handleClose = useCallback(() => {
-    stopTuner();
+    if (Platform.OS === 'web') {
+      stopTunerWeb();
+    } else {
+      stopTunerNative();
+    }
     setIsMetronomePlaying(false);
     setCurrentBeat(0);
     onClose();
-  }, [stopTuner, onClose]);
+  }, [stopTunerWeb, stopTunerNative, onClose]);
 
   if (!visible) return null;
 
@@ -355,6 +532,20 @@ export default function TunerMetronome({ visible, onClose }: Props) {
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+      {Platform.OS !== 'web' && WebView && (
+        <WebView
+          ref={webViewRef}
+          source={{ html: TUNER_HTML }}
+          style={styles.hiddenWebView}
+          onMessage={handleWebViewMessage}
+          allowsInlineMediaPlayback
+          mediaPlaybackRequiresUserAction={false}
+          mediaCapturePermissionGrantType="grant"
+          javaScriptEnabled
+          originWhitelist={['*']}
+        />
+      )}
+
       <Animated.View
         style={[
           styles.backdrop,
@@ -515,11 +706,6 @@ export default function TunerMetronome({ visible, onClose }: Props) {
                 <Mic color={Colors.white} size={22} />
               )}
             </TouchableOpacity>
-            {Platform.OS !== 'web' && !isListening && (
-              <Text style={styles.webOnlyText}>
-                {(t as any).tunerWebOnly ?? 'Stemmer werkt via de browser preview'}
-              </Text>
-            )}
           </View>
         ) : (
           <View style={styles.content}>
@@ -636,6 +822,12 @@ export default function TunerMetronome({ visible, onClose }: Props) {
 }
 
 const styles = StyleSheet.create({
+  hiddenWebView: {
+    width: 0,
+    height: 0,
+    position: 'absolute' as const,
+    opacity: 0,
+  },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: '#000',
@@ -832,12 +1024,6 @@ const styles = StyleSheet.create({
   micButtonActive: {
     backgroundColor: Colors.error,
     shadowColor: Colors.error,
-  },
-  webOnlyText: {
-    fontSize: 11,
-    color: Colors.textMuted,
-    marginTop: 8,
-    textAlign: 'center' as const,
   },
   bpmDisplay: {
     alignItems: 'center' as const,
