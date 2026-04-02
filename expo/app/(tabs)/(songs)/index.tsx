@@ -14,12 +14,13 @@ import {
   RefreshControl,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { Plus, Search, MusicIcon, FolderOpen, Music, ArrowLeft } from 'lucide-react-native';
+import { Plus, Search, MusicIcon, FolderOpen, Music, ArrowLeft, Timer } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import Colors from '@/constants/colors';
 import { useSongs, useFilteredSongs } from '@/hooks/useSongsContext';
 import { useLanguage } from '@/hooks/useLanguageContext';
 import { SongCard } from '@/components/SongCard';
+import TunerMetronome from '@/components/TunerMetronome';
 import { Song, Folder } from '@/types/music';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -344,6 +345,7 @@ export default function SongsScreen() {
   const [showFabMenu, setShowFabMenu] = useState(false);
   const fabMenuAnim = useRef(new Animated.Value(0)).current;
   const [bubblemapFolder, setBubblemapFolder] = useState<string | null>(null);
+  const [showTunerMetronome, setShowTunerMetronome] = useState(false);
 
   const unfiledSongs = useMemo(() => getUnfiledSongs(), [getUnfiledSongs]);
 
@@ -675,72 +677,22 @@ export default function SongsScreen() {
             />
           )}
 
-          {showFabMenu && (
-            <TouchableOpacity
-              style={styles.fabOverlay}
-              activeOpacity={1}
-              onPress={closeFabMenu}
-            >
-              <Animated.View
-                style={[
-                  styles.fabMenuContainer,
-                  {
-                    opacity: fabMenuAnim,
-                    transform: [
-                      {
-                        translateY: fabMenuAnim.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [20, 0],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              >
-                <TouchableOpacity
-                  style={styles.fabMenuItem}
-                  onPress={handleAddSong}
-                  activeOpacity={0.7}
-                >
-                  <View style={[styles.fabMenuIcon, { backgroundColor: Colors.primaryMuted }]}>
-                    <Music color={Colors.primary} size={18} />
-                  </View>
-                  <Text style={styles.fabMenuLabel}>{t.addSong}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.fabMenuItem}
-                  onPress={handleAddFolder}
-                  activeOpacity={0.7}
-                >
-                  <View style={[styles.fabMenuIcon, { backgroundColor: Colors.accentMuted }]}>
-                    <FolderOpen color={Colors.accent} size={18} />
-                  </View>
-                  <Text style={styles.fabMenuLabel}>{t.addFolder}</Text>
-                </TouchableOpacity>
-              </Animated.View>
-            </TouchableOpacity>
-          )}
-
           <TouchableOpacity
-            style={[styles.fab, showFabMenu && styles.fabActive]}
-            onPress={toggleFabMenu}
+            style={styles.metronomeBtn}
+            onPress={() => {
+              setShowTunerMetronome(true);
+              if (Platform.OS !== 'web') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            }}
             activeOpacity={0.8}
+            testID="metronome-btn"
           >
-            <Animated.View
-              style={{
-                transform: [
-                  {
-                    rotate: fabMenuAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: ['0deg', '45deg'],
-                    }),
-                  },
-                ],
-              }}
-            >
-              <Plus color={Colors.white} size={24} />
-            </Animated.View>
+            <Timer color={Colors.white} size={22} />
           </TouchableOpacity>
+
+          <TunerMetronome
+            visible={showTunerMetronome}
+            onClose={() => setShowTunerMetronome(false)}
+          />
         </View>
       )}
     </View>
@@ -1030,5 +982,22 @@ const styles = StyleSheet.create({
     color: Colors.white,
     fontSize: 15,
     fontWeight: '600' as const,
+  },
+  metronomeBtn: {
+    position: 'absolute',
+    right: 4,
+    bottom: 24,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: Colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: Colors.accent,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 6,
+    zIndex: 30,
   },
 });

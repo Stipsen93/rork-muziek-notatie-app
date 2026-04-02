@@ -1,0 +1,960 @@
+import React, { useState, useRef, useCallback, useEffect } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Animated,
+  Dimensions,
+  Platform,
+  ScrollView,
+} from 'react-native';
+import { X, Mic, MicOff, Play, Square, Minus, Plus } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import Colors from '@/constants/colors';
+import { INSTRUMENTS } from '@/constants/instruments';
+import { useLanguage } from '@/hooks/useLanguageContext';
+import { Instrument } from '@/types/music';
+
+const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+const PANEL_HEIGHT = SCREEN_HEIGHT * 0.56;
+
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+const WIND_INSTRUMENTS = INSTRUMENTS.filter(
+  (i) => i.category === 'Woodwind' || i.category === 'Brass'
+);
+
+type PanelTab = 'tuner' | 'metronome';
+
+interface Props {
+  visible: boolean;
+  onClose: () => void;
+}
+
+function autoCorrelate(buffer: Float32Array, sampleRate: number): number {
+  const size = buffer.length;
+  let rms = 0;
+  for (let i = 0; i < size; i++) {
+    rms += buffer[i] * buffer[i];
+  }
+  rms = Math.sqrt(rms / size);
+  if (rms < 0.01) return -1;
+
+  let r1 = 0;
+  let r2 = size - 1;
+  const thresh = 0.2;
+  for (let i = 0; i < size / 2; i++) {
+    if (Math.abs(buffer[i]) < thresh) {
+      r1 = i;
+      break;
+    }
+  }
+  for (let i = 1; i < size / 2; i++) {
+    if (Math.abs(buffer[size - i]) < thresh) {
+      r2 = size - i;
+      break;
+    }
+  }
+
+  const buf = buffer.slice(r1, r2);
+  const len = buf.length;
+  if (len < 2) return -1;
+
+  const c = new Float32Array(len);
+  for (let i = 0; i < len; i++) {
+    for (let j = 0; j < len - i; j++) {
+      c[i] += buf[j] * buf[j + i];
+    }
+  }
+
+  let d = 0;
+  while (d < len - 1 && c[d] > c[d + 1]) d++;
+
+  let maxVal = -1;
+  let maxPos = -1;
+  for (let i = d; i < len; i++) {
+    if (c[i] > maxVal) {
+      maxVal = c[i];
+      maxPos = i;
+    }
+  }
+
+  if (maxPos <= 0 || maxPos >= len - 1) return -1;
+
+  const x1 = c[maxPos - 1];
+  const x2 = c[maxPos];
+  const x3 = c[maxPos + 1];
+  const a = (x1 + x3 - 2 * x2) / 2;
+  const b = (x3 - x1) / 2;
+  const T0 = a !== 0 ? maxPos - b / (2 * a) : maxPos;
+
+  return sampleRate / T0;
+}
+
+function noteFromFrequency(
+  frequency: number,
+  concertOffset: number
+): { note: string; octave: number; cents: number } {
+  const noteNum = 12 * Math.log2(frequency / 440) + 69;
+  const roundedNote = Math.round(noteNum);
+  const cents = Math.round((noteNum - roundedNote) * 100);
+  const writtenNoteNum = roundedNote - concertOffset;
+  const noteName = NOTE_NAMES[((writtenNoteNum % 12) + 12) % 12];
+  const octave = Math.floor(writtenNoteNum / 12) - 1;
+  return { note: noteName, octave, cents };
+}
+
+export default function TunerMetronome({ visible, onClose }: Props) {
+  const { t } = useLanguage();
+  const [activeTab, setActiveTab] = useState<PanelTab>('tuner');
+  const slideAnim = useRef(new Animated.Value(0)).current;
+
+  const [selectedInstrument, setSelectedInstrument] = useState<Instrument>(WIND_INSTRUMENTS[0]);
+  const [detectedNote, setDetectedNote] = useState<string>('--');
+  const [detectedOctave, setDetectedOctave] = useState<number>(4);
+  const [cents, setCents] = useState<number>(0);
+  const [frequency, setFrequency] = useState<number>(0);
+  const [isListening, setIsListening] = useState(false);
+
+  const [bpm, setBpm] = useState<number>(120);
+  const [isMetronomePlaying, setIsMetronomePlaying] = useState(false);
+  const [currentBeat, setCurrentBeat] = useState<number>(0);
+  const beatAnim = useRef(new Animated.Value(1)).current;
+
+  const audioContextRef = useRef<any>(null);
+  const analyserRef = useRef<any>(null);
+  const mediaStreamRef = useRef<any>(null);
+  const rafIdRef = useRef<number>(0);
+  const selectedInstrumentRef = useRef(selectedInstrument);
+  const metronomeCtxRef = useRef<any>(null);
+
+  const cleanupTuner = useCallback(() => {
+    if (rafIdRef.current) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = 0;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track: any) => track.stop());
+      mediaStreamRef.current = null;
+    }
+    if (audioContextRef.current) {
+      try {
+        audioContextRef.current.close();
+      } catch (e) {
+        console.log('[Tuner] Close error:', e);
+      }
+      audioContextRef.current = null;
+    }
+    analyserRef.current = null;
+  }, []);
+
+  const cleanupMetronomeCtx = useCallback(() => {
+    if (metronomeCtxRef.current) {
+      try {
+        metronomeCtxRef.current.close();
+      } catch (e) {
+        console.log('[Metronome] Close error:', e);
+      }
+      metronomeCtxRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    selectedInstrumentRef.current = selectedInstrument;
+  }, [selectedInstrument]);
+
+  useEffect(() => {
+    if (visible) {
+      Animated.spring(slideAnim, {
+        toValue: 1,
+        friction: 9,
+        tension: 65,
+        useNativeDriver: true,
+      }).start();
+    } else {
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 250,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [visible, slideAnim]);
+
+  useEffect(() => {
+    return () => {
+      cleanupTuner();
+      cleanupMetronomeCtx();
+    };
+  }, [cleanupTuner, cleanupMetronomeCtx]);
+
+  const stopTuner = useCallback(() => {
+    cleanupTuner();
+    setIsListening(false);
+    setDetectedNote('--');
+    setCents(0);
+    setFrequency(0);
+  }, [cleanupTuner]);
+
+  const startTuner = useCallback(async () => {
+    if (Platform.OS !== 'web') return;
+    try {
+      const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!AC) {
+        console.log('[Tuner] AudioContext not available');
+        return;
+      }
+
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ctx = new AC();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 4096;
+
+      const source = ctx.createMediaStreamSource(stream);
+      source.connect(analyser);
+
+      audioContextRef.current = ctx;
+      analyserRef.current = analyser;
+      mediaStreamRef.current = stream;
+      setIsListening(true);
+
+      console.log('[Tuner] Started listening, sampleRate:', ctx.sampleRate);
+
+      const buffer = new Float32Array(analyser.fftSize);
+
+      const detect = () => {
+        if (!analyserRef.current) return;
+        analyserRef.current.getFloatTimeDomainData(buffer);
+
+        const freq = autoCorrelate(buffer, ctx.sampleRate);
+
+        if (freq > 50 && freq < 2000) {
+          const inst = selectedInstrumentRef.current;
+          const result = noteFromFrequency(freq, inst.concertOffset);
+          setDetectedNote(result.note);
+          setDetectedOctave(result.octave);
+          setCents(result.cents);
+          setFrequency(Math.round(freq));
+        }
+
+        rafIdRef.current = requestAnimationFrame(detect);
+      };
+
+      detect();
+    } catch (err) {
+      console.log('[Tuner] Error starting:', err);
+    }
+  }, []);
+
+  const toggleTuner = useCallback(() => {
+    if (isListening) {
+      stopTuner();
+    } else {
+      void startTuner();
+    }
+  }, [isListening, startTuner, stopTuner]);
+
+  const playClick = useCallback((accent: boolean) => {
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(
+        accent ? Haptics.ImpactFeedbackStyle.Heavy : Haptics.ImpactFeedbackStyle.Medium
+      );
+      return;
+    }
+    try {
+      if (!metronomeCtxRef.current) {
+        const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+        if (!AC) return;
+        metronomeCtxRef.current = new AC();
+      }
+      const ctx = metronomeCtxRef.current;
+      const time = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.frequency.value = accent ? 1000 : 800;
+      osc.type = 'sine';
+      gain.gain.setValueAtTime(0.7, time);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.06);
+      osc.start(time);
+      osc.stop(time + 0.06);
+    } catch (err) {
+      console.log('[Metronome] Click error:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isMetronomePlaying) return;
+
+    const interval = 60000 / bpm;
+    let beat = -1;
+
+    const tick = () => {
+      beat = (beat + 1) % 4;
+      setCurrentBeat(beat);
+      playClick(beat === 0);
+      beatAnim.setValue(beat === 0 ? 1.4 : 1.2);
+      Animated.spring(beatAnim, {
+        toValue: 1,
+        friction: 5,
+        useNativeDriver: true,
+      }).start();
+    };
+
+    tick();
+    const id = setInterval(tick, interval);
+
+    return () => clearInterval(id);
+  }, [isMetronomePlaying, bpm, playClick, beatAnim]);
+
+  const toggleMetronome = useCallback(() => {
+    setIsMetronomePlaying((prev) => !prev);
+    setCurrentBeat(0);
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
+  }, []);
+
+  const adjustBpm = useCallback((delta: number) => {
+    setBpm((prev) => Math.max(30, Math.min(260, prev + delta)));
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+  }, []);
+
+  const handleClose = useCallback(() => {
+    stopTuner();
+    setIsMetronomePlaying(false);
+    setCurrentBeat(0);
+    onClose();
+  }, [stopTuner, onClose]);
+
+  if (!visible) return null;
+
+  const translateY = slideAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [PANEL_HEIGHT + 50, 0],
+  });
+
+  const centsColor =
+    Math.abs(cents) <= 5
+      ? Colors.success
+      : Math.abs(cents) <= 15
+        ? Colors.primary
+        : Colors.error;
+
+  const centsLabel =
+    cents === 0
+      ? (t as any).inTune ?? 'Zuiver'
+      : cents > 0
+        ? `+${cents}`
+        : `${cents}`;
+
+  const centsPosition = Math.max(5, Math.min(95, 50 + cents));
+
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+      <Animated.View
+        style={[
+          styles.backdrop,
+          {
+            opacity: slideAnim.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, 0.6],
+            }),
+          },
+        ]}
+      >
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          onPress={handleClose}
+          activeOpacity={1}
+        />
+      </Animated.View>
+
+      <Animated.View style={[styles.panel, { transform: [{ translateY }] }]}>
+        <View style={styles.handleRow}>
+          <View style={styles.handle} />
+          <TouchableOpacity
+            style={styles.closeBtn}
+            onPress={handleClose}
+            activeOpacity={0.7}
+          >
+            <X color={Colors.textMuted} size={18} />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.tabRow}>
+          <TouchableOpacity
+            style={[styles.tab, activeTab === 'tuner' && styles.tabActive]}
+            onPress={() => setActiveTab('tuner')}
+            activeOpacity={0.7}
+          >
+            <Mic
+              color={activeTab === 'tuner' ? Colors.primary : Colors.textMuted}
+              size={15}
+            />
+            <Text
+              style={[
+                styles.tabText,
+                activeTab === 'tuner' && styles.tabTextActive,
+              ]}
+            >
+              {(t as any).tuner ?? 'Stemmer'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.tab, activeTab === 'metronome' && styles.tabActive]}
+            onPress={() => setActiveTab('metronome')}
+            activeOpacity={0.7}
+          >
+            <Text
+              style={[
+                styles.tabText,
+                activeTab === 'metronome' && styles.tabTextActive,
+              ]}
+            >
+              {(t as any).metronome ?? 'Metronoom'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {activeTab === 'tuner' ? (
+          <View style={styles.content}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.instrumentScroll}
+              contentContainerStyle={styles.instrumentScrollContent}
+            >
+              {WIND_INSTRUMENTS.map((inst) => (
+                <TouchableOpacity
+                  key={inst.key}
+                  style={[
+                    styles.instrumentChip,
+                    selectedInstrument.key === inst.key &&
+                      styles.instrumentChipSelected,
+                  ]}
+                  onPress={() => setSelectedInstrument(inst)}
+                  activeOpacity={0.7}
+                >
+                  <Text
+                    style={[
+                      styles.instrumentChipText,
+                      selectedInstrument.key === inst.key &&
+                        styles.instrumentChipTextSelected,
+                    ]}
+                  >
+                    {inst.shortName}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <View style={styles.noteContainer}>
+              <Text
+                style={[
+                  styles.noteText,
+                  { color: isListening && detectedNote !== '--' ? centsColor : Colors.textMuted },
+                ]}
+              >
+                {detectedNote}
+              </Text>
+              {detectedNote !== '--' && isListening && (
+                <Text style={styles.octaveText}>{detectedOctave}</Text>
+              )}
+            </View>
+
+            <View style={styles.centsContainer}>
+              <View style={styles.centsBarOuter}>
+                <View style={styles.centsBarTrack}>
+                  <View style={styles.centsBarCenter} />
+                  {[-40, -30, -20, -10, 10, 20, 30, 40].map((tick) => (
+                    <View
+                      key={tick}
+                      style={[
+                        styles.centsTick,
+                        { left: `${50 + tick}%` },
+                      ]}
+                    />
+                  ))}
+                  {isListening && detectedNote !== '--' && (
+                    <View
+                      style={[
+                        styles.centsIndicator,
+                        {
+                          left: `${centsPosition}%`,
+                          backgroundColor: centsColor,
+                        },
+                      ]}
+                    />
+                  )}
+                </View>
+              </View>
+              <Text style={[styles.centsText, { color: centsColor }]}>
+                {isListening && detectedNote !== '--'
+                  ? centsLabel
+                  : isListening
+                    ? ((t as any).noSignalDetected ?? 'Wacht op signaal...')
+                    : ''}
+              </Text>
+              {isListening && frequency > 0 && (
+                <Text style={styles.frequencyText}>{frequency} Hz</Text>
+              )}
+            </View>
+
+            <TouchableOpacity
+              style={[styles.micButton, isListening && styles.micButtonActive]}
+              onPress={toggleTuner}
+              activeOpacity={0.8}
+            >
+              {isListening ? (
+                <MicOff color={Colors.white} size={22} />
+              ) : (
+                <Mic color={Colors.white} size={22} />
+              )}
+            </TouchableOpacity>
+            {Platform.OS !== 'web' && !isListening && (
+              <Text style={styles.webOnlyText}>
+                {(t as any).tunerWebOnly ?? 'Stemmer werkt via de browser preview'}
+              </Text>
+            )}
+          </View>
+        ) : (
+          <View style={styles.content}>
+            <View style={styles.bpmDisplay}>
+              <Animated.View
+                style={[
+                  styles.bpmCircle,
+                  {
+                    transform: [{ scale: beatAnim }],
+                    borderColor: isMetronomePlaying
+                      ? Colors.primary
+                      : Colors.border,
+                  },
+                ]}
+              >
+                <Text style={styles.bpmNumber}>{bpm}</Text>
+                <Text style={styles.bpmLabel}>BPM</Text>
+              </Animated.View>
+            </View>
+
+            <View style={styles.beatRow}>
+              {[0, 1, 2, 3].map((i) => (
+                <View
+                  key={i}
+                  style={[
+                    styles.beatDot,
+                    currentBeat === i &&
+                      isMetronomePlaying &&
+                      (i === 0 ? styles.beatDotAccent : styles.beatDotActive),
+                  ]}
+                />
+              ))}
+            </View>
+
+            <View style={styles.bpmControls}>
+              <TouchableOpacity
+                style={styles.bpmAdjustBtn}
+                onPress={() => adjustBpm(-5)}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.bpmAdjustText}>-5</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.bpmAdjustBtn}
+                onPress={() => adjustBpm(-1)}
+                activeOpacity={0.7}
+              >
+                <Minus color={Colors.text} size={16} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.playBtn,
+                  isMetronomePlaying && styles.playBtnActive,
+                ]}
+                onPress={toggleMetronome}
+                activeOpacity={0.8}
+              >
+                {isMetronomePlaying ? (
+                  <Square color={Colors.white} size={20} fill={Colors.white} />
+                ) : (
+                  <Play color={Colors.white} size={20} fill={Colors.white} />
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.bpmAdjustBtn}
+                onPress={() => adjustBpm(1)}
+                activeOpacity={0.7}
+              >
+                <Plus color={Colors.text} size={16} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.bpmAdjustBtn}
+                onPress={() => adjustBpm(5)}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.bpmAdjustText}>+5</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.presetScrollContent}
+              style={styles.presetScroll}
+            >
+              {[40, 60, 72, 80, 92, 100, 108, 120, 132, 140, 160, 180, 200].map(
+                (p) => (
+                  <TouchableOpacity
+                    key={p}
+                    style={[
+                      styles.presetBtn,
+                      bpm === p && styles.presetBtnActive,
+                    ]}
+                    onPress={() => setBpm(p)}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.presetText,
+                        bpm === p && styles.presetTextActive,
+                      ]}
+                    >
+                      {p}
+                    </Text>
+                  </TouchableOpacity>
+                )
+              )}
+            </ScrollView>
+          </View>
+        )}
+      </Animated.View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: '#000',
+  },
+  panel: {
+    position: 'absolute' as const,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: PANEL_HEIGHT,
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderColor: Colors.border,
+    overflow: 'hidden' as const,
+  },
+  handleRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    paddingTop: 10,
+    paddingBottom: 6,
+    paddingHorizontal: 16,
+  },
+  handle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.border,
+  },
+  closeBtn: {
+    position: 'absolute' as const,
+    right: 16,
+    top: 8,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.card,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  tabRow: {
+    flexDirection: 'row' as const,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    backgroundColor: Colors.card,
+    borderRadius: 12,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  tab: {
+    flex: 1,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    paddingVertical: 9,
+    borderRadius: 10,
+    gap: 5,
+  },
+  tabActive: {
+    backgroundColor: Colors.primary,
+  },
+  tabText: {
+    fontSize: 13,
+    fontWeight: '600' as const,
+    color: Colors.textMuted,
+  },
+  tabTextActive: {
+    color: Colors.white,
+  },
+  content: {
+    flex: 1,
+    alignItems: 'center' as const,
+    paddingHorizontal: 16,
+  },
+  instrumentScroll: {
+    maxHeight: 38,
+    marginBottom: 8,
+  },
+  instrumentScrollContent: {
+    paddingHorizontal: 4,
+    gap: 6,
+  },
+  instrumentChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 18,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  instrumentChipSelected: {
+    backgroundColor: Colors.primaryMuted,
+    borderColor: Colors.primary,
+  },
+  instrumentChipText: {
+    fontSize: 12,
+    fontWeight: '600' as const,
+    color: Colors.textMuted,
+  },
+  instrumentChipTextSelected: {
+    color: Colors.primary,
+  },
+  noteContainer: {
+    flexDirection: 'row' as const,
+    alignItems: 'flex-start' as const,
+    justifyContent: 'center' as const,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  noteText: {
+    fontSize: 72,
+    fontWeight: '800' as const,
+    lineHeight: 82,
+  },
+  octaveText: {
+    fontSize: 24,
+    fontWeight: '600' as const,
+    color: Colors.textSecondary,
+    marginTop: 4,
+  },
+  centsContainer: {
+    alignItems: 'center' as const,
+    width: '100%',
+    marginBottom: 12,
+  },
+  centsBarOuter: {
+    width: '85%',
+    marginBottom: 6,
+  },
+  centsBarTrack: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.card,
+    position: 'relative' as const,
+    overflow: 'visible' as const,
+  },
+  centsBarCenter: {
+    position: 'absolute' as const,
+    left: '50%',
+    top: -2,
+    width: 2,
+    height: 12,
+    marginLeft: -1,
+    backgroundColor: Colors.textMuted,
+    borderRadius: 1,
+  },
+  centsTick: {
+    position: 'absolute' as const,
+    top: 0,
+    width: 1,
+    height: 8,
+    backgroundColor: Colors.border,
+    marginLeft: -0.5,
+  },
+  centsIndicator: {
+    position: 'absolute' as const,
+    top: -4,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    marginLeft: -8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.4,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  centsText: {
+    fontSize: 16,
+    fontWeight: '700' as const,
+  },
+  frequencyText: {
+    fontSize: 12,
+    color: Colors.textMuted,
+    marginTop: 2,
+  },
+  micButton: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: Colors.accent,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    marginTop: 8,
+    shadowColor: Colors.accent,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  micButtonActive: {
+    backgroundColor: Colors.error,
+    shadowColor: Colors.error,
+  },
+  webOnlyText: {
+    fontSize: 11,
+    color: Colors.textMuted,
+    marginTop: 8,
+    textAlign: 'center' as const,
+  },
+  bpmDisplay: {
+    alignItems: 'center' as const,
+    marginTop: 12,
+    marginBottom: 12,
+  },
+  bpmCircle: {
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    borderWidth: 3,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    backgroundColor: Colors.card,
+  },
+  bpmNumber: {
+    fontSize: 48,
+    fontWeight: '800' as const,
+    color: Colors.text,
+    lineHeight: 54,
+  },
+  bpmLabel: {
+    fontSize: 13,
+    fontWeight: '600' as const,
+    color: Colors.textMuted,
+    marginTop: -2,
+  },
+  beatRow: {
+    flexDirection: 'row' as const,
+    gap: 14,
+    marginBottom: 16,
+  },
+  beatDot: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: Colors.border,
+  },
+  beatDotActive: {
+    backgroundColor: Colors.primary,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.6,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  beatDotAccent: {
+    backgroundColor: Colors.accent,
+    shadowColor: Colors.accent,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.6,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  bpmControls: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 12,
+    marginBottom: 16,
+  },
+  bpmAdjustBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+  },
+  bpmAdjustText: {
+    fontSize: 14,
+    fontWeight: '700' as const,
+    color: Colors.text,
+  },
+  playBtn: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: Colors.primary,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  playBtnActive: {
+    backgroundColor: Colors.error,
+    shadowColor: Colors.error,
+  },
+  presetScroll: {
+    maxHeight: 36,
+  },
+  presetScrollContent: {
+    paddingHorizontal: 4,
+    gap: 6,
+  },
+  presetBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 18,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  presetBtnActive: {
+    backgroundColor: Colors.primaryMuted,
+    borderColor: Colors.primary,
+  },
+  presetText: {
+    fontSize: 13,
+    fontWeight: '600' as const,
+    color: Colors.textMuted,
+  },
+  presetTextActive: {
+    color: Colors.primary,
+  },
+});

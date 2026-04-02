@@ -212,6 +212,13 @@ export interface Translations {
   // Preview
   preview: string;
   editBack: string;
+
+  // Tuner & Metronome
+  tuner: string;
+  metronome: string;
+  inTune: string;
+  noSignalDetected: string;
+  tunerWebOnly: string;
 }
 
 const nl: Translations = {
@@ -409,6 +416,12 @@ const nl: Translations = {
 
   preview: 'Preview',
   editBack: 'Bewerken',
+
+  tuner: 'Stemmer',
+  metronome: 'Metronoom',
+  inTune: 'Zuiver',
+  noSignalDetected: 'Wacht op signaal...',
+  tunerWebOnly: 'Stemmer werkt via de browser preview',
 };
 
 const en: Translations = {
@@ -606,6 +619,12 @@ const en: Translations = {
 
   preview: 'Preview',
   editBack: 'Edit',
+
+  tuner: 'Tuner',
+  metronome: 'Metronome',
+  inTune: 'In tune',
+  noSignalDetected: 'Waiting for signal...',
+  tunerWebOnly: 'Tuner works via browser preview',
 };
 
 export const translations: Record<Language, Translations> = { en, nl };
