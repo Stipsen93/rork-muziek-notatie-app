@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { X, Mic, MicOff, Play, Square, Minus, Plus } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import { Audio } from 'expo-av';
 import Colors from '@/constants/colors';
 import { INSTRUMENTS } from '@/constants/instruments';
 import { useLanguage } from '@/hooks/useLanguageContext';
@@ -361,9 +362,21 @@ export default function TunerMetronome({ visible, onClose }: Props) {
     setMicError(null);
   }, [sendToWebView]);
 
-  const startTunerNative = useCallback(() => {
+  const startTunerNative = useCallback(async () => {
     console.log('[Tuner] startTunerNative called, webViewReady:', webViewReadyRef.current);
     setMicError(null);
+
+    try {
+      const { status } = await Audio.requestPermissionsAsync();
+      console.log('[Tuner] Audio permission status:', status);
+      if (status !== 'granted') {
+        setMicError('Microfoon toegang geweigerd. Geef toestemming in je instellingen.');
+        return;
+      }
+    } catch (e) {
+      console.log('[Tuner] Permission request error:', e);
+    }
+
     if (webViewReadyRef.current) {
       sendToWebView({ action: 'start', concertOffset: selectedInstrumentRef.current.concertOffset });
     } else {
@@ -478,7 +491,7 @@ export default function TunerMetronome({ visible, onClose }: Props) {
       if (isListening) {
         stopTunerNative();
       } else {
-        startTunerNative();
+        void startTunerNative();
       }
     }
   }, [isListening, startTunerWeb, stopTunerWeb, startTunerNative, stopTunerNative]);
@@ -592,7 +605,7 @@ export default function TunerMetronome({ visible, onClose }: Props) {
       {Platform.OS !== 'web' && WebView && visible && (
         <WebView
           ref={webViewRef}
-          source={{ html: TUNER_HTML }}
+          source={{ html: TUNER_HTML, baseUrl: 'https://localhost' }}
           style={styles.hiddenWebView}
           onMessage={handleWebViewMessage}
           allowsInlineMediaPlayback={true}
@@ -602,8 +615,11 @@ export default function TunerMetronome({ visible, onClose }: Props) {
           originWhitelist={['*']}
           androidLayerType="hardware"
           allowFileAccess={true}
+          allowFileAccessFromFileURLs={true}
+          allowUniversalAccessFromFileURLs={true}
           domStorageEnabled={true}
           startInLoadingState={false}
+          mixedContentMode="always"
           onError={(e: any) => console.log('[Tuner] WebView error:', e.nativeEvent)}
           onHttpError={(e: any) => console.log('[Tuner] WebView HTTP error:', e.nativeEvent)}
           onLoadEnd={() => {
