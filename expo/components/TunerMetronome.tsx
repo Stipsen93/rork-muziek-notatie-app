@@ -271,6 +271,8 @@ export default function TunerMetronome({ visible, onClose }: Props) {
   const rafIdRef = useRef<number>(0);
   const selectedInstrumentRef = useRef(selectedInstrument);
   const metronomeCtxRef = useRef<any>(null);
+  const clickSoundRef = useRef<Audio.Sound | null>(null);
+  const accentSoundRef = useRef<Audio.Sound | null>(null);
   const webViewRef = useRef<any>(null);
   const webViewReadyRef = useRef(false);
   const pendingStartRef = useRef(false);
@@ -306,6 +308,14 @@ export default function TunerMetronome({ visible, onClose }: Props) {
         console.log('[Metronome] Close error:', e);
       }
       metronomeCtxRef.current = null;
+    }
+    if (clickSoundRef.current) {
+      void clickSoundRef.current.unloadAsync().catch(() => {});
+      clickSoundRef.current = null;
+    }
+    if (accentSoundRef.current) {
+      void accentSoundRef.current.unloadAsync().catch(() => {});
+      accentSoundRef.current = null;
     }
   }, []);
 
@@ -496,11 +506,72 @@ export default function TunerMetronome({ visible, onClose }: Props) {
     }
   }, [isListening, startTunerWeb, stopTunerWeb, startTunerNative, stopTunerNative]);
 
-  const playClick = useCallback((accent: boolean) => {
-    if (Platform.OS !== 'web') {
+  const generateClickWav = useCallback((freq: number): string => {
+    const sampleRate = 44100;
+    const duration = 0.08;
+    const numSamples = Math.floor(sampleRate * duration);
+    const dataSize = numSamples * 2;
+    const headerSize = 44;
+    const buffer = new ArrayBuffer(headerSize + dataSize);
+    const view = new DataView(buffer);
+    const writeStr = (o: number, s: string) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataSize, true);
+    for (let i = 0; i < numSamples; i++) {
+      const t = i / sampleRate;
+      const envelope = Math.max(0, 1 - t / duration);
+      const sample = Math.sin(2 * Math.PI * freq * t) * envelope * 0.9;
+      view.setInt16(headerSize + i * 2, Math.max(-32768, Math.min(32767, Math.floor(sample * 32767))), true);
+    }
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return 'data:audio/wav;base64,' + btoa(binary);
+  }, []);
+
+  const playClickNative = useCallback(async (accent: boolean) => {
+    try {
       void Haptics.impactAsync(
         accent ? Haptics.ImpactFeedbackStyle.Heavy : Haptics.ImpactFeedbackStyle.Medium
       );
+      const ref = accent ? accentSoundRef : clickSoundRef;
+      if (ref.current) {
+        try {
+          await ref.current.setPositionAsync(0);
+          await ref.current.playAsync();
+          return;
+        } catch {
+          try { await ref.current.unloadAsync(); } catch {}
+          ref.current = null;
+        }
+      }
+      await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
+      const uri = generateClickWav(accent ? 1000 : 800);
+      const { sound } = await Audio.Sound.createAsync(
+        { uri },
+        { shouldPlay: true, volume: 1.0 }
+      );
+      ref.current = sound;
+      console.log('[Metronome] Sound created and playing, accent:', accent);
+    } catch (err) {
+      console.log('[Metronome] Native click error:', err);
+    }
+  }, [generateClickWav]);
+
+  const playClick = useCallback((accent: boolean) => {
+    if (Platform.OS !== 'web') {
+      void playClickNative(accent);
       return;
     }
     try {
@@ -524,7 +595,7 @@ export default function TunerMetronome({ visible, onClose }: Props) {
     } catch (err) {
       console.log('[Metronome] Click error:', err);
     }
-  }, []);
+  }, [playClickNative]);
 
   useEffect(() => {
     if (!isMetronomePlaying) return;
