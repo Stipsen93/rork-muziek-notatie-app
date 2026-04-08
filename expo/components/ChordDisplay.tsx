@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
+import { ChevronsUp, ChevronsDown } from 'lucide-react-native';
 import Colors from '@/constants/colors';
 import { LyricLine } from '@/types/music';
 import { transposeChord } from '@/utils/transposition';
@@ -71,28 +72,47 @@ function ChordDisplayInner({ lines, sourceInstrument, viewInstrument }: ChordDis
 
   return (
     <View style={styles.container} onLayout={handleLayout}>
-      {transposedLines.map((line) => (
-        <View key={line.id} style={styles.lineBlock}>
-          {line.chords.length > 0 && (
-            <View style={styles.chordLine}>
-              {line.chords.map((chord) => (
-                <Text
-                  key={chord.id}
-                  style={[
-                    styles.chordText,
-                    { left: (chord as { resolvedLeft?: number }).resolvedLeft ?? 0 },
-                  ]}
-                >
-                  {chord.chord}
-                </Text>
-              ))}
+      {transposedLines.map((line) => {
+        if (line.lineType === 'blank') {
+          return <View key={line.id} style={styles.blankSpacer} />;
+        }
+        return (
+          <View key={line.id} style={styles.lineBlock}>
+            {line.chords.length > 0 && (
+              <View style={styles.chordLine}>
+                {line.chords.map((chord) => {
+                  const octave = (chord as { octave?: number }).octave ?? 0;
+                  return (
+                    <View
+                      key={chord.id}
+                      style={[
+                        styles.chordWithOctave,
+                        { left: (chord as { resolvedLeft?: number }).resolvedLeft ?? 0 },
+                      ]}
+                    >
+                      <Text style={styles.chordText}>
+                        {chord.chord}
+                      </Text>
+                      {octave === 1 && (
+                        <ChevronsUp size={10} color={Colors.accent} style={styles.octaveIcon} />
+                      )}
+                      {octave === -1 && (
+                        <ChevronsDown size={10} color={Colors.accent} style={styles.octaveIcon} />
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+            <View style={styles.lyricLineContainer}>
+              <Text style={styles.lyricText}>
+                {line.text || ' '}
+              </Text>
+              {line.text ? <View style={styles.lyricUnderline} /> : null}
             </View>
-          )}
-          <Text style={styles.lyricText}>
-            {line.text || ' '}
-          </Text>
-        </View>
-      ))}
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -111,18 +131,38 @@ const styles = StyleSheet.create({
     height: 22,
     position: 'relative' as const,
   },
-  chordText: {
+  chordWithOctave: {
     position: 'absolute' as const,
     top: 0,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+  },
+  chordText: {
     fontSize: MONO_FONT_SIZE,
     fontFamily: MONO_FONT,
     color: Colors.chord,
     fontWeight: '700' as const,
+  },
+  octaveIcon: {
+    marginLeft: 1,
+    marginTop: -2,
+  },
+  lyricLineContainer: {
+    position: 'relative' as const,
   },
   lyricText: {
     fontSize: MONO_FONT_SIZE,
     fontFamily: MONO_FONT,
     color: Colors.text,
     lineHeight: 20,
+  },
+  lyricUnderline: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginTop: 1,
+    marginBottom: 1,
+  },
+  blankSpacer: {
+    height: 18,
   },
 });

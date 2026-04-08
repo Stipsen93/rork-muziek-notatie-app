@@ -34,6 +34,11 @@ import {
   Unlock,
   Eye,
   Pencil,
+  Minus,
+  ArrowUp,
+  ArrowDown,
+  ChevronsUp,
+  ChevronsDown,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
@@ -97,6 +102,7 @@ interface EditorChord {
   id: string;
   chord: string;
   position: number;
+  octave?: -1 | 0 | 1;
 }
 
 interface EditorLine {
@@ -104,6 +110,7 @@ interface EditorLine {
   text: string;
   words: string[];
   chords: EditorChord[];
+  lineType?: 'normal' | 'blank';
 }
 
 interface DraggableChordProps {
@@ -246,9 +253,10 @@ function songToEditorLines(song: Song): EditorLine[] {
       id: c.id,
       chord: c.chord,
       position: scale > 0 ? Math.min(1, Math.max(0, c.charIndex / scale)) : 0,
+      octave: c.octave,
     }));
 
-    return { id: line.id, text: line.text, words, chords };
+    return { id: line.id, text: line.text, words, chords, lineType: line.lineType };
   });
 }
 
@@ -485,6 +493,56 @@ export default function AddSongScreen() {
     setActiveLines((prev) => prev.filter((l) => l.id !== lineId));
   }, [setActiveLines, clearSelection]);
 
+  const addBlankLine = useCallback(() => {
+    const line: EditorLine = {
+      id: generateId(),
+      text: '',
+      words: [],
+      chords: [],
+      lineType: 'blank',
+    };
+    setActiveLines((prev) => [...prev, line]);
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    console.log('[AddSong] Added blank line');
+  }, [setActiveLines]);
+
+  const insertLineAt = useCallback((afterIndex: number, type: 'blank' | 'bar') => {
+    const line: EditorLine = type === 'blank'
+      ? { id: generateId(), text: '', words: [], chords: [], lineType: 'blank' }
+      : { id: generateId(), text: '', words: [...BAR_BEATS], chords: [] };
+    setActiveLines((prev) => {
+      const next = [...prev];
+      next.splice(afterIndex + 1, 0, line);
+      return next;
+    });
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    console.log('[AddSong] Inserted', type, 'line at index', afterIndex + 1);
+  }, [setActiveLines]);
+
+  const handleToggleOctave = useCallback((lineId: string, chordId: string) => {
+    setActiveLines((prev) =>
+      prev.map((line) => {
+        if (line.id !== lineId) return line;
+        return {
+          ...line,
+          chords: line.chords.map((c) => {
+            if (c.id !== chordId) return c;
+            const current = c.octave ?? 0;
+            const next = current === 0 ? 1 : current === 1 ? -1 : 0;
+            return { ...c, octave: next as -1 | 0 | 1 };
+          }),
+        };
+      })
+    );
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+  }, [setActiveLines]);
+
   const handleNoteTap = useCallback(
     (note: string) => {
       clearSelection();
@@ -684,11 +742,16 @@ export default function AddSongScreen() {
     const effectiveWidth = previewLineWidth > 0 ? previewLineWidth : 300;
 
     return sourceLines.map((el) => {
+      if (el.lineType === 'blank') {
+        return { id: el.id, text: '', chords: [], lineType: 'blank' as const };
+      }
+
       const rawChords = el.chords
         .map((c) => ({
           id: c.id,
           chord: c.chord,
           fraction: c.position,
+          octave: c.octave,
         }))
         .sort((a, b) => a.fraction - b.fraction);
 
@@ -709,6 +772,7 @@ export default function AddSongScreen() {
         id: el.id,
         text: lyricsMode === 'with' ? el.text : '',
         chords: rawChords.map((c, i) => ({ ...c, resolvedLeft: resolvedPositions[i] })),
+        lineType: el.lineType,
       };
     });
   }, [lyricsMode, lyricsLines, chordOnlyLines, previewLineWidth]);
@@ -722,7 +786,7 @@ export default function AddSongScreen() {
   const handleSave = useCallback(() => {
     if (!canSave || !selectedInstrument) return;
 
-    let lines: { id: string; text: string; chords: { id: string; chord: string; charIndex: number }[] }[];
+    let lines: { id: string; text: string; chords: { id: string; chord: string; charIndex: number; octave?: -1 | 0 | 1 }[]; lineType?: 'normal' | 'blank' }[];
 
     const sourceLines = lyricsMode === 'with' ? lyricsLines : chordOnlyLines;
 
@@ -732,8 +796,9 @@ export default function AddSongScreen() {
           id: c.id,
           chord: c.chord,
           charIndex: Math.max(0, Math.round(c.position * POSITION_SCALE)),
+          octave: c.octave,
         }));
-        return { id: el.id, text: lyricsMode === 'with' ? el.text : '', chords };
+        return { id: el.id, text: lyricsMode === 'with' ? el.text : '', chords, lineType: el.lineType };
       });
     } else {
       lines = [{ id: generateId(), text: '', chords: [] }];
@@ -770,8 +835,59 @@ export default function AddSongScreen() {
     lineWidths[lineId] = event.nativeEvent.layout.width;
   }, [lineWidths]);
 
+  const selectedChordLineId = useMemo(() => {
+    if (!selectedChordId) return null;
+    const sourceLines = lyricsMode === 'with' ? lyricsLines : chordOnlyLines;
+    for (const line of sourceLines) {
+      if (line.chords.some((c) => c.id === selectedChordId)) return line.id;
+    }
+    return null;
+  }, [selectedChordId, lyricsMode, lyricsLines, chordOnlyLines]);
+
+  const selectedChordObj = useMemo(() => {
+    if (!selectedChordId || !selectedChordLineId) return null;
+    const sourceLines = lyricsMode === 'with' ? lyricsLines : chordOnlyLines;
+    const line = sourceLines.find((l) => l.id === selectedChordLineId);
+    return line?.chords.find((c) => c.id === selectedChordId) ?? null;
+  }, [selectedChordId, selectedChordLineId, lyricsMode, lyricsLines, chordOnlyLines]);
+
+  const renderInsertButton = useCallback((index: number) => {
+    return (
+      <TouchableOpacity
+        key={`insert-${index}`}
+        style={styles.insertLineBtn}
+        onPress={() => insertLineAt(index, lyricsMode === 'with' ? 'blank' : 'bar')}
+        activeOpacity={0.7}
+        hitSlop={{ top: 4, bottom: 4, left: 12, right: 12 }}
+      >
+        <View style={styles.insertLineLine} />
+        <View style={styles.insertLineIconWrap}>
+          <Plus size={10} color={Colors.primary} />
+        </View>
+        <View style={styles.insertLineLine} />
+      </TouchableOpacity>
+    );
+  }, [insertLineAt, lyricsMode]);
+
   const renderEditorLine = useCallback(
     (line: EditorLine, isChordOnly: boolean) => {
+      if (line.lineType === 'blank') {
+        return (
+          <View key={line.id} style={styles.blankLineBox}>
+            <View style={styles.blankLineDash} />
+            <Text style={styles.blankLineLabel}>{t.addBlankLine}</Text>
+            <View style={styles.blankLineDash} />
+            <TouchableOpacity
+              style={styles.lineDeleteBtnSmall}
+              onPress={() => handleDeleteLine(line.id)}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            >
+              <X size={10} color={Colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+        );
+      }
+
       const isDense = line.chords.length >= 5;
       const hasChords = line.chords.length > 0;
       const canAddMore = line.chords.length < MAX_CHORDS_PER_LINE;
@@ -843,10 +959,39 @@ export default function AddSongScreen() {
               </TouchableOpacity>
             )}
           </View>
+          {selectedChordId && selectedChordLineId === line.id && selectedChordObj && (
+            <View style={styles.octaveBar}>
+              <Text style={styles.octaveBarLabel}>
+                {selectedChordObj.octave === 1 ? t.octaveUp : selectedChordObj.octave === -1 ? t.octaveDown : t.octaveNormal}
+              </Text>
+              <TouchableOpacity
+                style={[
+                  styles.octaveBtn,
+                  (selectedChordObj.octave ?? 0) === 1 && styles.octaveBtnActive,
+                ]}
+                onPress={() => handleToggleOctave(line.id, selectedChordId)}
+                activeOpacity={0.7}
+              >
+                {(selectedChordObj.octave ?? 0) === 1 ? (
+                  <ChevronsUp size={16} color={Colors.white} />
+                ) : (selectedChordObj.octave ?? 0) === -1 ? (
+                  <ChevronsDown size={16} color={Colors.white} />
+                ) : (
+                  <Minus size={16} color={Colors.textMuted} />
+                )}
+                <Text style={[
+                  styles.octaveBtnText,
+                  (selectedChordObj.octave ?? 0) !== 0 && styles.octaveBtnTextActive,
+                ]}>
+                  {(selectedChordObj.octave ?? 0) === 1 ? '8va↑' : (selectedChordObj.octave ?? 0) === -1 ? '8vb↓' : '—'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       );
     },
-    [handleAddChordTap, handleChordMove, handleChordDelete, handleDeleteLine, handleLineLayout, lineWidths, selectedChordId, clearSelection]
+    [handleAddChordTap, handleChordMove, handleChordDelete, handleDeleteLine, handleLineLayout, handleToggleOctave, lineWidths, selectedChordId, selectedChordLineId, selectedChordObj, clearSelection, t.addBlankLine, t.octaveUp, t.octaveDown, t.octaveNormal]
   );
 
   return (
@@ -1132,9 +1277,25 @@ export default function AddSongScreen() {
             <View style={styles.editorContainer}>
               {lyricsLines.length > 0 && (
                 <View style={styles.committedLines}>
-                  {lyricsLines.map((line) => renderEditorLine(line, false))}
+                  {lyricsLines.map((line, idx) => (
+                    <React.Fragment key={line.id}>
+                      {renderEditorLine(line, false)}
+                      {idx < lyricsLines.length - 1 && renderInsertButton(idx)}
+                    </React.Fragment>
+                  ))}
                 </View>
               )}
+
+              <View style={styles.editorActionsRow}>
+                <TouchableOpacity
+                  style={styles.addBlankLineBtn}
+                  onPress={addBlankLine}
+                  activeOpacity={0.7}
+                >
+                  <Minus size={14} color={Colors.accent} />
+                  <Text style={styles.addBlankLineText}>{t.addBlankLine}</Text>
+                </TouchableOpacity>
+              </View>
 
               <View style={styles.lineInputRow}>
                 <TextInput
@@ -1170,18 +1331,33 @@ export default function AddSongScreen() {
             <View style={styles.editorContainer}>
               {chordOnlyLines.length > 0 && (
                 <View style={styles.committedLines}>
-                  {chordOnlyLines.map((line) => renderEditorLine(line, true))}
+                  {chordOnlyLines.map((line, idx) => (
+                    <React.Fragment key={line.id}>
+                      {renderEditorLine(line, true)}
+                      {idx < chordOnlyLines.length - 1 && renderInsertButton(idx)}
+                    </React.Fragment>
+                  ))}
                 </View>
               )}
 
-              <TouchableOpacity
-                style={styles.addBarButton}
-                onPress={addBar}
-                activeOpacity={0.7}
-              >
-                <Plus size={18} color={Colors.primary} />
-                <Text style={styles.addBarText}>{t.addBar}</Text>
-              </TouchableOpacity>
+              <View style={styles.editorActionsRow}>
+                <TouchableOpacity
+                  style={styles.addBarButton}
+                  onPress={addBar}
+                  activeOpacity={0.7}
+                >
+                  <Plus size={18} color={Colors.primary} />
+                  <Text style={styles.addBarText}>{t.addBar}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.addBlankLineBtn}
+                  onPress={addBlankLine}
+                  activeOpacity={0.7}
+                >
+                  <Minus size={14} color={Colors.accent} />
+                  <Text style={styles.addBlankLineText}>{t.addBlankLine}</Text>
+                </TouchableOpacity>
+              </View>
 
               {chordOnlyLines.length === 0 && (
                 <View style={styles.editorHint}>
@@ -1413,30 +1589,48 @@ export default function AddSongScreen() {
             showsVerticalScrollIndicator={false}
             onLayout={handlePreviewLayout}
           >
-            {previewLines.map((line) => (
-              <View key={line.id} style={styles.previewLineBlock}>
-                {line.chords.length > 0 && (
-                  <View style={styles.previewChordLine}>
-                    {line.chords.map((chord) => (
-                      <Text
-                        key={chord.id}
-                        style={[
-                          styles.previewChordText,
-                          { left: chord.resolvedLeft, fontFamily: PREVIEW_MONO_FONT },
-                        ]}
-                      >
-                        {chord.chord}
-                      </Text>
-                    ))}
-                  </View>
-                )}
-                {line.text ? (
-                  <Text style={[styles.previewLyricText, { fontFamily: PREVIEW_MONO_FONT }]}>{line.text}</Text>
-                ) : line.chords.length > 0 ? (
-                  <View style={styles.previewEmptySpacing} />
-                ) : null}
-              </View>
-            ))}
+            {previewLines.map((line) => {
+              if (line.lineType === 'blank') {
+                return <View key={line.id} style={styles.previewBlankSpacer} />;
+              }
+              return (
+                <View key={line.id} style={styles.previewLineBlock}>
+                  {line.chords.length > 0 && (
+                    <View style={styles.previewChordLine}>
+                      {line.chords.map((chord) => {
+                        const octave = (chord as { octave?: number }).octave ?? 0;
+                        return (
+                          <View
+                            key={chord.id}
+                            style={[
+                              styles.previewChordWithOctave,
+                              { left: chord.resolvedLeft },
+                            ]}
+                          >
+                            <Text style={[styles.previewChordText, { fontFamily: PREVIEW_MONO_FONT }]}>
+                              {chord.chord}
+                            </Text>
+                            {octave !== 0 && (
+                              <Text style={[styles.previewOctaveIndicator, { fontFamily: PREVIEW_MONO_FONT }]}>
+                                {octave === 1 ? '↑' : '↓'}
+                              </Text>
+                            )}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
+                  {line.text ? (
+                    <View style={styles.previewLyricLineContainer}>
+                      <Text style={[styles.previewLyricText, { fontFamily: PREVIEW_MONO_FONT }]}>{line.text}</Text>
+                      <View style={styles.previewLyricUnderline} />
+                    </View>
+                  ) : line.chords.length > 0 ? (
+                    <View style={styles.previewEmptySpacing} />
+                  ) : null}
+                </View>
+              );
+            })}
 
             {previewLines.length === 0 && (
               <View style={styles.previewNoContent}>
@@ -2229,17 +2423,39 @@ const styles = StyleSheet.create({
     height: 24,
     position: 'relative' as const,
   },
-  previewChordText: {
+  previewChordWithOctave: {
     position: 'absolute' as const,
     top: 0,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+  },
+  previewChordText: {
     fontSize: 14,
     color: Colors.chord,
     fontWeight: '700' as const,
+  },
+  previewOctaveIndicator: {
+    fontSize: 10,
+    color: Colors.accent,
+    fontWeight: '700' as const,
+    marginLeft: 1,
+  },
+  previewLyricLineContainer: {
+    position: 'relative' as const,
   },
   previewLyricText: {
     fontSize: 14,
     color: Colors.text,
     lineHeight: 22,
+  },
+  previewLyricUnderline: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginTop: 2,
+    marginBottom: 2,
+  },
+  previewBlankSpacer: {
+    height: 20,
   },
   previewEmptySpacing: {
     height: 8,
@@ -2273,6 +2489,119 @@ const styles = StyleSheet.create({
   previewEditButtonText: {
     fontSize: 15,
     fontWeight: '600' as const,
+    color: Colors.white,
+  },
+  blankLineBox: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    backgroundColor: Colors.card,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderStyle: 'dashed' as const,
+    gap: 8,
+  },
+  blankLineDash: {
+    flex: 1,
+    height: 1,
+    backgroundColor: Colors.border,
+  },
+  blankLineLabel: {
+    fontSize: 11,
+    color: Colors.textMuted,
+    fontWeight: '500' as const,
+  },
+  lineDeleteBtnSmall: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: Colors.surface,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    marginLeft: 4,
+  },
+  insertLineBtn: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    paddingVertical: 4,
+    marginVertical: 2,
+  },
+  insertLineLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: Colors.border,
+  },
+  insertLineIconWrap: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: Colors.primaryMuted,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    marginHorizontal: 6,
+  },
+  editorActionsRow: {
+    flexDirection: 'row' as const,
+    gap: 8,
+    marginBottom: 8,
+  },
+  addBlankLineBtn: {
+    flex: 1,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: 6,
+    backgroundColor: Colors.card,
+    borderRadius: 14,
+    paddingVertical: 14,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    borderStyle: 'dashed' as const,
+  },
+  addBlankLineText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.accent,
+  },
+  octaveBar: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    gap: 8,
+  },
+  octaveBarLabel: {
+    fontSize: 12,
+    color: Colors.textMuted,
+    fontWeight: '500' as const,
+    flex: 1,
+  },
+  octaveBtn: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  octaveBtnActive: {
+    backgroundColor: Colors.accent,
+    borderColor: Colors.accent,
+  },
+  octaveBtnText: {
+    fontSize: 12,
+    fontWeight: '600' as const,
+    color: Colors.textMuted,
+  },
+  octaveBtnTextActive: {
     color: Colors.white,
   },
 });

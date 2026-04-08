@@ -213,6 +213,13 @@ export interface Translations {
   preview: string;
   editBack: string;
 
+  // Editor extras
+  addBlankLine: string;
+  insertLine: string;
+  octaveUp: string;
+  octaveDown: string;
+  octaveNormal: string;
+
   // Tuner & Metronome
   tuner: string;
   metronome: string;
@@ -417,6 +424,12 @@ const nl: Translations = {
   preview: 'Preview',
   editBack: 'Bewerken',
 
+  addBlankLine: 'Lege regel',
+  insertLine: 'Regel invoegen',
+  octaveUp: 'Octaaf omhoog',
+  octaveDown: 'Octaaf omlaag',
+  octaveNormal: 'Normaal',
+
   tuner: 'Stemmer',
   metronome: 'Metronoom',
   inTune: 'Zuiver',
@@ -619,6 +632,12 @@ const en: Translations = {
 
   preview: 'Preview',
   editBack: 'Edit',
+
+  addBlankLine: 'Blank line',
+  insertLine: 'Insert line',
+  octaveUp: 'Octave up',
+  octaveDown: 'Octave down',
+  octaveNormal: 'Normal',
 
   tuner: 'Tuner',
   metronome: 'Metronome',

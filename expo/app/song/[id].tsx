@@ -10,7 +10,7 @@ import {
   Platform,
 } from 'react-native';
 import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
-import { ChevronDown, Check, X, Trash2, Pencil, Circle } from 'lucide-react-native';
+import { ChevronDown, Check, X, Trash2, Pencil, Circle, ChevronsUp, ChevronsDown } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import Colors from '@/constants/colors';
 import { INSTRUMENTS } from '@/constants/instruments';
@@ -198,30 +198,49 @@ export default function SongViewerScreen() {
         showsVerticalScrollIndicator={false}
         onLayout={handleContentLayout}
       >
-        {transposedLines.map((line) => (
-          <View key={line.id} style={styles.lineBlock}>
-            {line.chords.length > 0 && (
-              <View style={styles.chordLine}>
-                {line.chords.map((chord) => (
-                  <Text
-                    key={chord.id}
-                    style={[
-                      styles.chordText,
-                      { left: (chord as { resolvedLeft?: number }).resolvedLeft ?? chord.charIndex * CHAR_WIDTH },
-                    ]}
-                  >
-                    {chord.chord}
-                  </Text>
-                ))}
-              </View>
-            )}
-            {line.text ? (
-              <Text style={styles.lyricText}>{line.text}</Text>
-            ) : line.chords.length > 0 ? (
-              <View style={styles.emptyLineSpacing} />
-            ) : null}
-          </View>
-        ))}
+        {transposedLines.map((line) => {
+          if (line.lineType === 'blank') {
+            return <View key={line.id} style={styles.blankLineSpacer} />;
+          }
+          return (
+            <View key={line.id} style={styles.lineBlock}>
+              {line.chords.length > 0 && (
+                <View style={styles.chordLine}>
+                  {line.chords.map((chord) => {
+                    const octave = (chord as { octave?: number }).octave ?? 0;
+                    return (
+                      <View
+                        key={chord.id}
+                        style={[
+                          styles.chordWithOctave,
+                          { left: (chord as { resolvedLeft?: number }).resolvedLeft ?? chord.charIndex * CHAR_WIDTH },
+                        ]}
+                      >
+                        <Text style={styles.chordText}>
+                          {chord.chord}
+                        </Text>
+                        {octave === 1 && (
+                          <ChevronsUp size={10} color={Colors.accent} style={styles.octaveIcon} />
+                        )}
+                        {octave === -1 && (
+                          <ChevronsDown size={10} color={Colors.accent} style={styles.octaveIcon} />
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+              {line.text ? (
+                <View style={styles.lyricLineContainer}>
+                  <Text style={styles.lyricText}>{line.text}</Text>
+                  <View style={styles.lyricUnderline} />
+                </View>
+              ) : line.chords.length > 0 ? (
+                <View style={styles.emptyLineSpacing} />
+              ) : null}
+            </View>
+          );
+        })}
 
         {transposedLines.length === 0 && (
           <View style={styles.noContent}>
@@ -440,19 +459,39 @@ const styles = StyleSheet.create({
     height: 24,
     position: 'relative',
   },
-  chordText: {
-    position: 'absolute',
+  chordWithOctave: {
+    position: 'absolute' as const,
     top: 0,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+  },
+  chordText: {
     fontSize: MONO_FONT_SIZE,
     fontFamily: MONO_FONT,
     color: Colors.chord,
     fontWeight: '700' as const,
+  },
+  octaveIcon: {
+    marginLeft: 1,
+    marginTop: -2,
+  },
+  lyricLineContainer: {
+    position: 'relative' as const,
   },
   lyricText: {
     fontSize: MONO_FONT_SIZE,
     fontFamily: MONO_FONT,
     color: Colors.text,
     lineHeight: 22,
+  },
+  lyricUnderline: {
+    height: 1,
+    backgroundColor: Colors.border,
+    marginTop: 2,
+    marginBottom: 2,
+  },
+  blankLineSpacer: {
+    height: 20,
   },
   emptyLineSpacing: {
     height: 8,

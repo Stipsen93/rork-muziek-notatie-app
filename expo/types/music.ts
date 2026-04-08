@@ -2,12 +2,16 @@ export interface ChordPlacement {
   id: string;
   chord: string;
   charIndex: number;
+  octave?: -1 | 0 | 1;
 }
+
+export type LineType = 'normal' | 'blank';
 
 export interface LyricLine {
   id: string;
   text: string;
   chords: ChordPlacement[];
+  lineType?: LineType;
 }
 
 export interface Song {
