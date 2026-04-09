@@ -165,7 +165,7 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
   }, [profileQuery.data]);
 
   const addSong = useCallback(
-    (title: string, artist: string, instrument: string, lines: LyricLine[], folderIds: string[], sourceKey?: string) => {
+    (title: string, artist: string, instrument: string, lines: LyricLine[], folderIds: string[], sourceKey?: string, isPublic?: boolean) => {
       if (!userId) return '';
       const now = Date.now();
       const song: Song = {
@@ -176,7 +176,7 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
         sourceKey,
         lines,
         folderIds,
-        isPublic: false,
+        isPublic: isPublic ?? false,
         createdAt: now,
         updatedAt: now,
       };
@@ -489,6 +489,43 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
     [profile, saveProfileMutation]
   );
 
+  const setAllVisibility = useCallback(
+    (isPublic: boolean) => {
+      if (!userId) return;
+      const updated = songs.map((s) => ({ ...s, isPublic, updatedAt: Date.now() }));
+      setSongs(updated);
+
+      console.log('[Songs] Setting all songs visibility to:', isPublic);
+      for (const s of songs) {
+        supabase
+          .from('songs')
+          .update({ is_public: isPublic, updated_at: new Date().toISOString() })
+          .eq('id', s.id)
+          .eq('user_id', userId)
+          .then(({ error }) => {
+            if (error) console.log('[Songs] Bulk visibility error for', s.id, ':', error.message);
+          });
+      }
+
+      const updatedFolders = folders.map((f) => ({ ...f, isPublic }));
+      setFolders(updatedFolders);
+      for (const f of folders) {
+        supabase
+          .from('folders')
+          .update({ is_public: isPublic })
+          .eq('id', f.id)
+          .eq('user_id', userId)
+          .then(({ error }) => {
+            if (error) console.log('[Folders] Bulk visibility error for', f.id, ':', error.message);
+          });
+      }
+
+      void queryClient.invalidateQueries({ queryKey: ['songs', userId] });
+      void queryClient.invalidateQueries({ queryKey: ['folders', userId] });
+    },
+    [songs, folders, userId, queryClient]
+  );
+
   const getSongsInFolder = useCallback(
     (folderId: string) => songs.filter((s) => s.folderIds.includes(folderId)),
     [songs]
@@ -542,11 +579,12 @@ export const [SongsProvider, useSongs] = createContextHook(() => {
     getSongsInFolder,
     getUnfiledSongs,
     syncWithSupabase,
+    setAllVisibility,
   }), [
     songs, folders, profile, isLoading, isRefreshing,
     addSong, updateSong, deleteSong, importSong, importSongs, importFolderWithSongs,
     addFolder, updateFolder, deleteFolder, updateProfile, getSongsInFolder, getUnfiledSongs,
-    syncWithSupabase,
+    syncWithSupabase, setAllVisibility,
   ]);
 });
 

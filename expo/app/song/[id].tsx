@@ -16,6 +16,7 @@ import Colors from '@/constants/colors';
 import { INSTRUMENTS } from '@/constants/instruments';
 import { getInstrument } from '@/constants/instruments';
 import { useSongs } from '@/hooks/useSongsContext';
+import { useAuth } from '@/hooks/useAuthContext';
 import { useLanguage } from '@/hooks/useLanguageContext';
 import { transposeChord } from '@/utils/transposition';
 
@@ -31,7 +32,7 @@ const MONO_FONT = Platform.select({
 export default function SongViewerScreen() {
   const { id, fromBubblemap, folderId } = useLocalSearchParams<{ id: string; fromBubblemap?: string; folderId?: string }>();
   const router = useRouter();
-  const { songs, folders, deleteSong } = useSongs();
+  const { songs, folders, deleteSong, profile } = useSongs();
   const { t } = useLanguage();
 
   const isFromBubblemap = fromBubblemap === 'true' && !!folderId;
@@ -43,7 +44,7 @@ export default function SongViewerScreen() {
   const song = useMemo(() => songs.find((s) => s.id === id), [songs, id]);
 
   const [viewInstrument, setViewInstrument] = useState<string>(
-    song?.sourceInstrument ?? 'alto_sax'
+    profile.defaultInstrument || song?.sourceInstrument || 'alto_sax'
   );
   const [showInstrumentModal, setShowInstrumentModal] = useState(false);
 

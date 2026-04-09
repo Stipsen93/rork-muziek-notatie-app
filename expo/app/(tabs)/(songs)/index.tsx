@@ -14,7 +14,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { Plus, Search, MusicIcon, FolderOpen, Music, ArrowLeft, Timer } from 'lucide-react-native';
+import { Plus, Search, MusicIcon, FolderOpen, Music, ArrowLeft, Timer, Eye, EyeOff } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import Colors from '@/constants/colors';
 import { useSongs, useFilteredSongs } from '@/hooks/useSongsContext';
@@ -330,7 +330,7 @@ function BubbleView({
 export default function SongsScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
-  const { isLoading, isRefreshing, folders, songs, getSongsInFolder, getUnfiledSongs, syncWithSupabase } = useSongs();
+  const { isLoading, isRefreshing, folders, songs, getSongsInFolder, getUnfiledSongs, syncWithSupabase, setAllVisibility } = useSongs();
   const { t } = useLanguage();
   const [search, setSearch] = useState('');
   const filteredSongs = useFilteredSongs(search);
@@ -558,16 +558,34 @@ export default function SongsScreen() {
 
       {activeTab === 'songs' && (
         <>
-          <View style={styles.searchContainer}>
-            <Search color={Colors.textMuted} size={18} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder={t.searchSongs}
-              placeholderTextColor={Colors.textMuted}
-              value={search}
-              onChangeText={setSearch}
-              testID="search-input"
-            />
+          <View style={styles.searchRow}>
+            <View style={styles.searchContainer}>
+              <Search color={Colors.textMuted} size={18} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder={t.searchSongs}
+                placeholderTextColor={Colors.textMuted}
+                value={search}
+                onChangeText={setSearch}
+                testID="search-input"
+              />
+            </View>
+            <TouchableOpacity
+              style={styles.visibilityBtn}
+              onPress={() => {
+                const allPublic = songs.length > 0 && songs.every((s) => s.isPublic);
+                setAllVisibility(!allPublic);
+                if (Platform.OS !== 'web') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              }}
+              activeOpacity={0.7}
+              testID="bulk-visibility-btn"
+            >
+              {songs.length > 0 && songs.every((s) => s.isPublic) ? (
+                <Eye color={Colors.success} size={18} />
+              ) : (
+                <EyeOff color={Colors.textMuted} size={18} />
+              )}
+            </TouchableOpacity>
           </View>
           <FlatList
             data={listData}
@@ -816,18 +834,34 @@ const styles = StyleSheet.create({
   tabBtnTextActive: {
     color: Colors.white,
   },
-  searchContainer: {
+  searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.card,
     marginHorizontal: 16,
     marginTop: 12,
     marginBottom: 8,
+    gap: 8,
+  },
+  searchContainer: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.card,
     borderRadius: 12,
     paddingHorizontal: 14,
     height: 44,
     borderWidth: 1,
     borderColor: Colors.border,
+  },
+  visibilityBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
   },
   searchInput: {
     flex: 1,

@@ -125,6 +125,7 @@ interface DraggableChordProps {
 
 function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isSelected, dense }: DraggableChordProps) {
   const translateX = useRef(new Animated.Value(0)).current;
+  const handlePulse = useRef(new Animated.Value(0)).current;
   const chordRef = useRef(chord);
   chordRef.current = chord;
   const lineWidthRef = useRef(lineWidth);
@@ -143,7 +144,20 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
     translateX.setValue(0);
   }, [chord.position, translateX]);
 
-  const panResponder = useRef(
+  useEffect(() => {
+    if (isSelected) {
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(handlePulse, { toValue: 1, duration: 800, useNativeDriver: true }),
+          Animated.timing(handlePulse, { toValue: 0, duration: 800, useNativeDriver: true }),
+        ])
+      ).start();
+    } else {
+      handlePulse.setValue(0);
+    }
+  }, [isSelected, handlePulse]);
+
+  const handlePanResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
@@ -184,6 +198,43 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
     })
   ).current;
 
+  const dragHandlePanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        isDragging.current = false;
+        if (Platform.OS !== 'web') {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        }
+      },
+      onPanResponderMove: (_: GestureResponderEvent, gs: PanResponderGestureState) => {
+        if (Math.abs(gs.dx) > MIN_DRAG_PX) {
+          isDragging.current = true;
+        }
+        if (isDragging.current) {
+          translateX.setValue(gs.dx);
+        }
+      },
+      onPanResponderRelease: (_: GestureResponderEvent, gs: PanResponderGestureState) => {
+        if (!isDragging.current) return;
+        const w = lineWidthRef.current;
+        if (w > 0) {
+          const newPos = Math.max(0, Math.min(0.95, chordRef.current.position + gs.dx / w));
+          const newLeft = newPos * w;
+          const oldLeft = chordRef.current.position * w;
+          translateX.setValue(newLeft - oldLeft);
+          onMoveRef.current(chordRef.current.id, newPos);
+          if (Platform.OS !== 'web') {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          }
+        } else {
+          translateX.setValue(0);
+        }
+      },
+    })
+  ).current;
+
   const handleDelete = useCallback(() => {
     console.log('[DraggableChord] Delete pressed for chord:', chordRef.current.id);
     if (Platform.OS !== 'web') {
@@ -193,6 +244,11 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
   }, []);
 
   const leftPos = chord.position * lineWidth;
+
+  const handleOpacity = handlePulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.7, 1],
+  });
 
   return (
     <View
@@ -204,7 +260,7 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
       ]}
     >
       <Animated.View
-        {...panResponder.panHandlers}
+        {...handlePanResponder.panHandlers}
         style={[
           styles.chordBadgeInner,
           dense && styles.chordBadgeDense,
@@ -220,16 +276,31 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
         <Text style={[styles.chordBadgeText, dense && styles.chordBadgeTextDense]}>{chord.chord}</Text>
       </Animated.View>
       {isSelected && (
-        <TouchableOpacity
-          onPress={handleDelete}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          style={[
-            styles.chordDeleteBtnFloating,
-            dense && styles.chordDeleteBtnFloatingDense,
-          ]}
-        >
-          <X size={dense ? 8 : 10} color="rgba(255,255,255,0.9)" />
-        </TouchableOpacity>
+        <>
+          <TouchableOpacity
+            onPress={handleDelete}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            style={[
+              styles.chordDeleteBtnFloating,
+              dense && styles.chordDeleteBtnFloatingDense,
+            ]}
+          >
+            <X size={dense ? 8 : 10} color="rgba(255,255,255,0.9)" />
+          </TouchableOpacity>
+          <Animated.View
+            {...dragHandlePanResponder.panHandlers}
+            style={[
+              styles.dragHandleCircle,
+              dense && styles.dragHandleCircleDense,
+              {
+                opacity: handleOpacity,
+                transform: [{ translateX }],
+              },
+            ]}
+          >
+            <View style={[styles.dragHandleInner, dense && styles.dragHandleInnerDense]} />
+          </Animated.View>
+        </>
       )}
     </View>
   );
@@ -815,11 +886,8 @@ export default function AddSongScreen() {
       });
       console.log('[AddSong] Updated song:', editingSong.id);
     } else {
-      const songId = addSong(title.trim(), '', selectedInstrument, lines, selectedFolderIds, selectedKey ?? undefined);
-      if (songId && isPublic) {
-        updateSong(songId, { isPublic: true });
-      }
-      console.log('[AddSong] Created new song with key:', selectedKey);
+      const songId = addSong(title.trim(), '', selectedInstrument, lines, selectedFolderIds, selectedKey ?? undefined, isPublic);
+      console.log('[AddSong] Created new song with key:', selectedKey, 'isPublic:', isPublic);
     }
     if (Platform.OS !== 'web') {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -2034,6 +2102,41 @@ const styles = StyleSheet.create({
     borderRadius: 7,
     top: -5,
     right: -5,
+  },
+  dragHandleCircle: {
+    position: 'absolute' as const,
+    bottom: -22,
+    left: 4,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.primary,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    zIndex: 25,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.4,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  dragHandleCircleDense: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    bottom: -18,
+    left: 2,
+  },
+  dragHandleInner: {
+    width: 10,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: 'rgba(255,255,255,0.7)',
+  },
+  dragHandleInnerDense: {
+    width: 8,
+    height: 2,
+    borderRadius: 1,
   },
   wordText: {
     fontSize: 15,

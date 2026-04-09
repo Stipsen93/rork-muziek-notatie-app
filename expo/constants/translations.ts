@@ -226,6 +226,10 @@ export interface Translations {
   inTune: string;
   noSignalDetected: string;
   tunerWebOnly: string;
+
+  // Bulk visibility
+  showAll: string;
+  hideAll: string;
 }
 
 const nl: Translations = {
@@ -435,6 +439,9 @@ const nl: Translations = {
   inTune: 'Zuiver',
   noSignalDetected: 'Wacht op signaal...',
   tunerWebOnly: 'Stemmer werkt via de browser preview',
+
+  showAll: 'Alles zichtbaar',
+  hideAll: 'Alles verbergen',
 };
 
 const en: Translations = {
@@ -644,6 +651,9 @@ const en: Translations = {
   inTune: 'In tune',
   noSignalDetected: 'Waiting for signal...',
   tunerWebOnly: 'Tuner works via browser preview',
+
+  showAll: 'Show all',
+  hideAll: 'Hide all',
 };
 
 export const translations: Record<Language, Translations> = { en, nl };
