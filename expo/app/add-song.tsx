@@ -125,7 +125,7 @@ interface DraggableChordProps {
 }
 
 function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isSelected, dense }: DraggableChordProps) {
-  const translateX = useRef(new Animated.Value(0)).current;
+  const animatedLeft = useRef(new Animated.Value(chord.position * lineWidth)).current;
   const handlePulse = useRef(new Animated.Value(0)).current;
   const chordRef = useRef(chord);
   chordRef.current = chord;
@@ -140,17 +140,18 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
   const onDeleteRef = useRef(onDelete);
   onDeleteRef.current = onDelete;
   const isDragging = useRef(false);
+  const startLeft = useRef(0);
 
   useEffect(() => {
-    translateX.setValue(0);
-  }, [chord.position, translateX]);
+    animatedLeft.setValue(chord.position * lineWidth);
+  }, [chord.position, lineWidth, animatedLeft]);
 
   useEffect(() => {
     if (isSelected) {
       Animated.loop(
         Animated.sequence([
-          Animated.timing(handlePulse, { toValue: 1, duration: 800, useNativeDriver: true }),
-          Animated.timing(handlePulse, { toValue: 0, duration: 800, useNativeDriver: true }),
+          Animated.timing(handlePulse, { toValue: 1, duration: 800, useNativeDriver: false }),
+          Animated.timing(handlePulse, { toValue: 0, duration: 800, useNativeDriver: false }),
         ])
       ).start();
     } else {
@@ -164,6 +165,7 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: () => {
         isDragging.current = false;
+        startLeft.current = chordRef.current.position * lineWidthRef.current;
       },
       onPanResponderMove: (_: GestureResponderEvent, gs: PanResponderGestureState) => {
         if (!isSelectedRef.current) return;
@@ -171,7 +173,10 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
           isDragging.current = true;
         }
         if (isDragging.current) {
-          translateX.setValue(gs.dx);
+          const w = lineWidthRef.current;
+          const maxLeft = 0.95 * w;
+          const newLeft = Math.max(0, Math.min(maxLeft, startLeft.current + gs.dx));
+          animatedLeft.setValue(newLeft);
         }
       },
       onPanResponderRelease: (_: GestureResponderEvent, gs: PanResponderGestureState) => {
@@ -185,15 +190,11 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
         const w = lineWidthRef.current;
         if (w > 0) {
           const newPos = Math.max(0, Math.min(0.95, chordRef.current.position + gs.dx / w));
-          const newLeft = newPos * w;
-          const oldLeft = chordRef.current.position * w;
-          translateX.setValue(newLeft - oldLeft);
+          animatedLeft.setValue(newPos * w);
           onMoveRef.current(chordRef.current.id, newPos);
           if (Platform.OS !== 'web') {
             void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
           }
-        } else {
-          translateX.setValue(0);
         }
       },
     })
@@ -205,6 +206,7 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: () => {
         isDragging.current = false;
+        startLeft.current = chordRef.current.position * lineWidthRef.current;
         if (Platform.OS !== 'web') {
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         }
@@ -214,7 +216,10 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
           isDragging.current = true;
         }
         if (isDragging.current) {
-          translateX.setValue(gs.dx);
+          const w = lineWidthRef.current;
+          const maxLeft = 0.95 * w;
+          const newLeft = Math.max(0, Math.min(maxLeft, startLeft.current + gs.dx));
+          animatedLeft.setValue(newLeft);
         }
       },
       onPanResponderRelease: (_: GestureResponderEvent, gs: PanResponderGestureState) => {
@@ -222,15 +227,11 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
         const w = lineWidthRef.current;
         if (w > 0) {
           const newPos = Math.max(0, Math.min(0.95, chordRef.current.position + gs.dx / w));
-          const newLeft = newPos * w;
-          const oldLeft = chordRef.current.position * w;
-          translateX.setValue(newLeft - oldLeft);
+          animatedLeft.setValue(newPos * w);
           onMoveRef.current(chordRef.current.id, newPos);
           if (Platform.OS !== 'web') {
             void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
           }
-        } else {
-          translateX.setValue(0);
         }
       },
     })
@@ -244,8 +245,6 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
     onDeleteRef.current(chordRef.current.id);
   }, []);
 
-  const leftPos = chord.position * lineWidth;
-
   const handleOpacity = handlePulse.interpolate({
     inputRange: [0, 1],
     outputRange: [0.7, 1],
@@ -256,8 +255,7 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
       style={[
         styles.chordBadgeAbsolute,
         {
-          left: leftPos,
-          transform: [{ translateX }],
+          left: animatedLeft,
         },
       ]}
     >
