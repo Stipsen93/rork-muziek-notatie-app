@@ -69,7 +69,7 @@ export default function SongViewerScreen() {
   const transposedLines = useMemo(() => {
     if (!song) return [];
     const effectiveWidth = lineWidth > 0 ? lineWidth : 300;
-    return song.lines.map((line) => {
+    return song.lines.map((line, idx) => {
       const maxCI = Math.max(0, ...line.chords.map((c) => c.charIndex));
       const textLen = line.text ? line.text.length : 7;
       const scale = maxCI > textLen + 10 ? POSITION_SCALE : (textLen || POSITION_SCALE);
@@ -100,8 +100,11 @@ export default function SongViewerScreen() {
         resolvedPositions.push(pos);
       }
 
+      const measureStart = line.measureStart !== undefined ? line.measureStart : true;
+
       return {
         ...line,
+        measureStart,
         chords: rawChords.map((c, i) => ({ ...c, resolvedLeft: resolvedPositions[i] })),
       };
     });
@@ -199,49 +202,65 @@ export default function SongViewerScreen() {
         showsVerticalScrollIndicator={false}
         onLayout={handleContentLayout}
       >
-        {transposedLines.map((line) => {
-          if (line.lineType === 'blank') {
-            return <View key={line.id} style={styles.blankLineSpacer} />;
-          }
-          return (
-            <View key={line.id} style={styles.lineBlock}>
-              {line.chords.length > 0 && (
-                <View style={styles.chordLine}>
-                  {line.chords.map((chord) => {
-                    const octave = (chord as { octave?: number }).octave ?? 0;
-                    return (
-                      <View
-                        key={chord.id}
-                        style={[
-                          styles.chordWithOctave,
-                          { left: (chord as { resolvedLeft?: number }).resolvedLeft ?? chord.charIndex * CHAR_WIDTH },
-                        ]}
-                      >
-                        <Text style={styles.chordText}>
-                          {chord.chord}
-                        </Text>
-                        {octave === 1 && (
-                          <ChevronsUp size={10} color={Colors.accent} style={styles.octaveIcon} />
-                        )}
-                        {octave === -1 && (
-                          <ChevronsDown size={10} color={Colors.accent} style={styles.octaveIcon} />
-                        )}
-                      </View>
-                    );
-                  })}
+        {(() => {
+          let measureNum = 0;
+          return transposedLines.map((line) => {
+            if (line.lineType === 'blank') {
+              measureNum++;
+              return <View key={line.id} style={styles.blankLineSpacer} />;
+            }
+            const isMeasureStart = line.measureStart !== false;
+            if (isMeasureStart) {
+              measureNum++;
+            }
+            return (
+              <View key={line.id}>
+                {isMeasureStart && (
+                  <View style={styles.measureSeparator}>
+                    <Text style={styles.measureNumber}>{measureNum}</Text>
+                    <View style={styles.measureLine} />
+                  </View>
+                )}
+                <View style={styles.lineBlock}>
+                  {line.chords.length > 0 && (
+                    <View style={styles.chordLine}>
+                      {line.chords.map((chord) => {
+                        const octave = (chord as { octave?: number }).octave ?? 0;
+                        return (
+                          <View
+                            key={chord.id}
+                            style={[
+                              styles.chordWithOctave,
+                              { left: (chord as { resolvedLeft?: number }).resolvedLeft ?? chord.charIndex * CHAR_WIDTH },
+                            ]}
+                          >
+                            <Text style={styles.chordText}>
+                              {chord.chord}
+                            </Text>
+                            {octave === 1 && (
+                              <ChevronsUp size={10} color={Colors.accent} style={styles.octaveIcon} />
+                            )}
+                            {octave === -1 && (
+                              <ChevronsDown size={10} color={Colors.accent} style={styles.octaveIcon} />
+                            )}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
+                  {line.text ? (
+                    <View style={styles.lyricLineContainer}>
+                      <Text style={styles.lyricText}>{line.text}</Text>
+                      <View style={styles.lyricUnderline} />
+                    </View>
+                  ) : line.chords.length > 0 ? (
+                    <View style={styles.emptyLineSpacing} />
+                  ) : null}
                 </View>
-              )}
-              {line.text ? (
-                <View style={styles.lyricLineContainer}>
-                  <Text style={styles.lyricText}>{line.text}</Text>
-                  <View style={styles.lyricUnderline} />
-                </View>
-              ) : line.chords.length > 0 ? (
-                <View style={styles.emptyLineSpacing} />
-              ) : null}
-            </View>
-          );
-        })}
+              </View>
+            );
+          });
+        })()}
 
         {transposedLines.length === 0 && (
           <View style={styles.noContent}>
@@ -496,6 +515,24 @@ const styles = StyleSheet.create({
   },
   emptyLineSpacing: {
     height: 8,
+  },
+  measureSeparator: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    marginTop: 8,
+    marginBottom: 4,
+    gap: 8,
+  },
+  measureNumber: {
+    fontSize: 11,
+    fontWeight: '700' as const,
+    color: Colors.textMuted,
+    minWidth: 20,
+  },
+  measureLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: Colors.border,
   },
   noContent: {
     alignItems: 'center',

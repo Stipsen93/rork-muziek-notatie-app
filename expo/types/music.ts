@@ -12,6 +12,7 @@ export interface LyricLine {
   text: string;
   chords: ChordPlacement[];
   lineType?: LineType;
+  measureStart?: boolean;
 }
 
 export interface Song {

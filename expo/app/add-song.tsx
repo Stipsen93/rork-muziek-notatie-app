@@ -111,6 +111,7 @@ interface EditorLine {
   words: string[];
   chords: EditorChord[];
   lineType?: 'normal' | 'blank';
+  measureStart?: boolean;
 }
 
 interface DraggableChordProps {
@@ -316,7 +317,7 @@ function detectScale(line: { text: string; chords: { charIndex: number }[] }): n
 }
 
 function songToEditorLines(song: Song): EditorLine[] {
-  return song.lines.map((line) => {
+  return song.lines.map((line, idx) => {
     const words = line.text ? line.text.split(/\s+/).filter(Boolean) : ['1', '2', '3', '4'];
     const scale = detectScale(line);
 
@@ -327,7 +328,8 @@ function songToEditorLines(song: Song): EditorLine[] {
       octave: c.octave,
     }));
 
-    return { id: line.id, text: line.text, words, chords, lineType: line.lineType };
+    const measureStart = line.measureStart !== undefined ? line.measureStart : (idx === 0 || line.lineType === 'blank' ? true : true);
+    return { id: line.id, text: line.text, words, chords, lineType: line.lineType, measureStart };
   });
 }
 
@@ -461,6 +463,7 @@ export default function AddSongScreen() {
       text: '',
       words: [...BAR_BEATS],
       chords: [],
+      measureStart: true,
     };
     setChordOnlyLines((prev) => [...prev, line]);
     if (Platform.OS !== 'web') {
@@ -468,6 +471,27 @@ export default function AddSongScreen() {
     }
     console.log('[AddSong] Added bar');
   }, []);
+
+  const addLineInMeasure = useCallback((afterLineId: string) => {
+    const line: EditorLine = {
+      id: generateId(),
+      text: '',
+      words: [...BAR_BEATS],
+      chords: [],
+      measureStart: false,
+    };
+    setActiveLines((prev) => {
+      const idx = prev.findIndex((l) => l.id === afterLineId);
+      if (idx === -1) return prev;
+      const next = [...prev];
+      next.splice(idx + 1, 0, line);
+      return next;
+    });
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    console.log('[AddSong] Added line in same measure after:', afterLineId);
+  }, [setActiveLines]);
 
   const handleAddChordTap = useCallback(
     (lineId: string) => {
@@ -814,7 +838,7 @@ export default function AddSongScreen() {
 
     return sourceLines.map((el) => {
       if (el.lineType === 'blank') {
-        return { id: el.id, text: '', chords: [], lineType: 'blank' as const };
+        return { id: el.id, text: '', chords: [], lineType: 'blank' as const, measureStart: el.measureStart };
       }
 
       const rawChords = el.chords
@@ -844,6 +868,7 @@ export default function AddSongScreen() {
         text: lyricsMode === 'with' ? el.text : '',
         chords: rawChords.map((c, i) => ({ ...c, resolvedLeft: resolvedPositions[i] })),
         lineType: el.lineType,
+        measureStart: el.measureStart,
       };
     });
   }, [lyricsMode, lyricsLines, chordOnlyLines, previewLineWidth]);
@@ -857,7 +882,7 @@ export default function AddSongScreen() {
   const handleSave = useCallback(() => {
     if (!canSave || !selectedInstrument) return;
 
-    let lines: { id: string; text: string; chords: { id: string; chord: string; charIndex: number; octave?: -1 | 0 | 1 }[]; lineType?: 'normal' | 'blank' }[];
+    let lines: { id: string; text: string; chords: { id: string; chord: string; charIndex: number; octave?: -1 | 0 | 1 }[]; lineType?: 'normal' | 'blank'; measureStart?: boolean }[];
 
     const sourceLines = lyricsMode === 'with' ? lyricsLines : chordOnlyLines;
 
@@ -869,7 +894,7 @@ export default function AddSongScreen() {
           charIndex: Math.max(0, Math.round(c.position * POSITION_SCALE)),
           octave: c.octave,
         }));
-        return { id: el.id, text: lyricsMode === 'with' ? el.text : '', chords, lineType: el.lineType };
+        return { id: el.id, text: lyricsMode === 'with' ? el.text : '', chords, lineType: el.lineType, measureStart: el.measureStart };
       });
     } else {
       lines = [{ id: generateId(), text: '', chords: [] }];
@@ -938,7 +963,7 @@ export default function AddSongScreen() {
   }, [insertLineAt, lyricsMode]);
 
   const renderEditorLine = useCallback(
-    (line: EditorLine, isChordOnly: boolean) => {
+    (line: EditorLine, isChordOnly: boolean, measureNumber?: number) => {
       if (line.lineType === 'blank') {
         return (
           <View key={line.id} style={styles.blankLineBox}>
@@ -963,6 +988,17 @@ export default function AddSongScreen() {
       return (
         <View key={line.id} style={styles.editorLineBox}>
           <View style={styles.lineTopRow}>
+            {measureNumber !== undefined && line.measureStart !== false && (
+              <View style={styles.measureBadge}>
+                <Text style={styles.measureBadgeText}>{t.measure} {measureNumber}</Text>
+              </View>
+            )}
+            {line.measureStart === false && (
+              <View style={styles.measureContinueBadge}>
+                <Text style={styles.measureContinueText}>↳</Text>
+              </View>
+            )}
+            <View style={{ flex: 1 }} />
             <TouchableOpacity
               style={styles.lineDeleteBtn}
               onPress={() => handleDeleteLine(line.id)}
@@ -1056,10 +1092,21 @@ export default function AddSongScreen() {
               </TouchableOpacity>
             </View>
           )}
+          {isChordOnly && (
+            <TouchableOpacity
+              style={styles.addLineInMeasureBtn}
+              onPress={() => addLineInMeasure(line.id)}
+              activeOpacity={0.7}
+              hitSlop={{ top: 4, bottom: 4, left: 8, right: 8 }}
+            >
+              <ArrowDown size={12} color={Colors.accent} />
+              <Text style={styles.addLineInMeasureText}>{t.addLineInMeasure}</Text>
+            </TouchableOpacity>
+          )}
         </View>
       );
     },
-    [handleAddChordTap, handleChordMove, handleChordDelete, handleDeleteLine, handleLineLayout, handleToggleOctave, lineWidths, selectedChordId, selectedChordLineId, selectedChordObj, clearSelection, t.addBlankLine, t.octaveUp, t.octaveDown, t.octaveNormal]
+    [handleAddChordTap, handleChordMove, handleChordDelete, handleDeleteLine, handleLineLayout, handleToggleOctave, addLineInMeasure, lineWidths, selectedChordId, selectedChordLineId, selectedChordObj, clearSelection, t.addBlankLine, t.octaveUp, t.octaveDown, t.octaveNormal, t.measure, t.addLineInMeasure]
   );
 
   return (
@@ -1399,12 +1446,20 @@ export default function AddSongScreen() {
             <View style={styles.editorContainer}>
               {chordOnlyLines.length > 0 && (
                 <View style={styles.committedLines}>
-                  {chordOnlyLines.map((line, idx) => (
-                    <React.Fragment key={line.id}>
-                      {renderEditorLine(line, true)}
-                      {idx < chordOnlyLines.length - 1 && renderInsertButton(idx)}
-                    </React.Fragment>
-                  ))}
+                  {(() => {
+                    let measureNum = 0;
+                    return chordOnlyLines.map((line, idx) => {
+                      if (line.lineType === 'blank' || line.measureStart !== false) {
+                        measureNum++;
+                      }
+                      return (
+                        <React.Fragment key={line.id}>
+                          {renderEditorLine(line, true, line.lineType !== 'blank' ? measureNum : undefined)}
+                          {idx < chordOnlyLines.length - 1 && renderInsertButton(idx)}
+                        </React.Fragment>
+                      );
+                    });
+                  })()}
                 </View>
               )}
 
@@ -1657,48 +1712,64 @@ export default function AddSongScreen() {
             showsVerticalScrollIndicator={false}
             onLayout={handlePreviewLayout}
           >
-            {previewLines.map((line) => {
-              if (line.lineType === 'blank') {
-                return <View key={line.id} style={styles.previewBlankSpacer} />;
-              }
-              return (
-                <View key={line.id} style={styles.previewLineBlock}>
-                  {line.chords.length > 0 && (
-                    <View style={styles.previewChordLine}>
-                      {line.chords.map((chord) => {
-                        const octave = (chord as { octave?: number }).octave ?? 0;
-                        return (
-                          <View
-                            key={chord.id}
-                            style={[
-                              styles.previewChordWithOctave,
-                              { left: chord.resolvedLeft },
-                            ]}
-                          >
-                            <Text style={[styles.previewChordText, { fontFamily: PREVIEW_MONO_FONT }]}>
-                              {chord.chord}
-                            </Text>
-                            {octave !== 0 && (
-                              <Text style={[styles.previewOctaveIndicator, { fontFamily: PREVIEW_MONO_FONT }]}>
-                                {octave === 1 ? '↑' : '↓'}
-                              </Text>
-                            )}
-                          </View>
-                        );
-                      })}
+            {(() => {
+              let measureNum = 0;
+              return previewLines.map((line) => {
+                if (line.lineType === 'blank') {
+                  measureNum++;
+                  return <View key={line.id} style={styles.previewBlankSpacer} />;
+                }
+                const isMeasureStart = line.measureStart !== false;
+                if (isMeasureStart) {
+                  measureNum++;
+                }
+                return (
+                  <View key={line.id}>
+                    {isMeasureStart && (
+                      <View style={styles.previewMeasureSeparator}>
+                        <Text style={styles.previewMeasureNumber}>{measureNum}</Text>
+                        <View style={styles.previewMeasureLine} />
+                      </View>
+                    )}
+                    <View style={styles.previewLineBlock}>
+                      {line.chords.length > 0 && (
+                        <View style={styles.previewChordLine}>
+                          {line.chords.map((chord) => {
+                            const octave = (chord as { octave?: number }).octave ?? 0;
+                            return (
+                              <View
+                                key={chord.id}
+                                style={[
+                                  styles.previewChordWithOctave,
+                                  { left: chord.resolvedLeft },
+                                ]}
+                              >
+                                <Text style={[styles.previewChordText, { fontFamily: PREVIEW_MONO_FONT }]}>
+                                  {chord.chord}
+                                </Text>
+                                {octave !== 0 && (
+                                  <Text style={[styles.previewOctaveIndicator, { fontFamily: PREVIEW_MONO_FONT }]}>
+                                    {octave === 1 ? '↑' : '↓'}
+                                  </Text>
+                                )}
+                              </View>
+                            );
+                          })}
+                        </View>
+                      )}
+                      {line.text ? (
+                        <View style={styles.previewLyricLineContainer}>
+                          <Text style={[styles.previewLyricText, { fontFamily: PREVIEW_MONO_FONT }]}>{line.text}</Text>
+                          <View style={styles.previewLyricUnderline} />
+                        </View>
+                      ) : line.chords.length > 0 ? (
+                        <View style={styles.previewEmptySpacing} />
+                      ) : null}
                     </View>
-                  )}
-                  {line.text ? (
-                    <View style={styles.previewLyricLineContainer}>
-                      <Text style={[styles.previewLyricText, { fontFamily: PREVIEW_MONO_FONT }]}>{line.text}</Text>
-                      <View style={styles.previewLyricUnderline} />
-                    </View>
-                  ) : line.chords.length > 0 ? (
-                    <View style={styles.previewEmptySpacing} />
-                  ) : null}
-                </View>
-              );
-            })}
+                  </View>
+                );
+              });
+            })()}
 
             {previewLines.length === 0 && (
               <View style={styles.previewNoContent}>
@@ -2706,5 +2777,59 @@ const styles = StyleSheet.create({
   },
   octaveBtnTextActive: {
     color: Colors.white,
+  },
+  measureBadge: {
+    backgroundColor: Colors.primaryMuted,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  measureBadgeText: {
+    fontSize: 10,
+    fontWeight: '700' as const,
+    color: Colors.primary,
+    letterSpacing: 0.3,
+  },
+  measureContinueBadge: {
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+  },
+  measureContinueText: {
+    fontSize: 12,
+    color: Colors.textMuted,
+    fontWeight: '500' as const,
+  },
+  addLineInMeasureBtn: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: 4,
+    marginTop: 8,
+    paddingVertical: 6,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+  addLineInMeasureText: {
+    fontSize: 11,
+    fontWeight: '600' as const,
+    color: Colors.accent,
+  },
+  previewMeasureSeparator: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    marginTop: 8,
+    marginBottom: 4,
+    gap: 8,
+  },
+  previewMeasureNumber: {
+    fontSize: 11,
+    fontWeight: '700' as const,
+    color: Colors.textMuted,
+    minWidth: 20,
+  },
+  previewMeasureLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: Colors.border,
   },
 });

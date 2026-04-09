@@ -230,6 +230,10 @@ export interface Translations {
   // Bulk visibility
   showAll: string;
   hideAll: string;
+
+  // Measure grouping
+  addLineInMeasure: string;
+  measure: string;
 }
 
 const nl: Translations = {
@@ -442,6 +446,9 @@ const nl: Translations = {
 
   showAll: 'Alles zichtbaar',
   hideAll: 'Alles verbergen',
+
+  addLineInMeasure: 'Regel toevoegen in maat',
+  measure: 'Maat',
 };
 
 const en: Translations = {
@@ -654,6 +661,9 @@ const en: Translations = {
 
   showAll: 'Show all',
   hideAll: 'Hide all',
+
+  addLineInMeasure: 'Add line in measure',
+  measure: 'Bar',
 };
 
 export const translations: Record<Language, Translations> = { en, nl };
