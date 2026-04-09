@@ -252,30 +252,28 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
   });
 
   return (
-    <View
+    <Animated.View
       style={[
         styles.chordBadgeAbsolute,
         {
           left: leftPos,
+          transform: [{ translateX }],
         },
       ]}
     >
-      <Animated.View
+      <View
         {...handlePanResponder.panHandlers}
         style={[
           styles.chordBadgeInner,
           dense && styles.chordBadgeDense,
           isSelected && styles.chordBadgeSelected,
-          {
-            transform: [{ translateX }],
-          },
         ]}
       >
         {isSelected && (
           <GripHorizontal size={dense ? 8 : 10} color="rgba(255,255,255,0.4)" style={{ marginRight: 1 }} />
         )}
         <Text style={[styles.chordBadgeText, dense && styles.chordBadgeTextDense]}>{chord.chord}</Text>
-      </Animated.View>
+      </View>
       {isSelected && (
         <>
           <TouchableOpacity
@@ -295,7 +293,6 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
               dense && styles.dragHandleCircleDense,
               {
                 opacity: handleOpacity,
-                transform: [{ translateX }],
               },
             ]}
           >
@@ -303,7 +300,7 @@ function DraggableChordBadge({ chord, lineWidth, onMove, onDelete, onSelect, isS
           </Animated.View>
         </>
       )}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -2125,7 +2122,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   chordBadgeSelected: {
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: '#FFD700',
     shadowColor: '#FFD700',
     shadowOffset: { width: 0, height: 0 },
