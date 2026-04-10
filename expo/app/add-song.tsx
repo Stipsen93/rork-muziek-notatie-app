@@ -361,6 +361,7 @@ export default function AddSongScreen() {
   const [showScanModal, setShowScanModal] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [previewLineWidth, setPreviewLineWidth] = useState<number>(0);
+  const [reorderLineId, setReorderLineId] = useState<string | null>(null);
 
   const inputRef = useRef<TextInput>(null);
   const scrollRef = useRef<ScrollView>(null);
@@ -597,6 +598,66 @@ export default function AddSongScreen() {
     }
     console.log('[AddSong] Added blank line');
   }, [setActiveLines]);
+
+  const getMeasureLines = useCallback((lineId: string, lines: EditorLine[]): string[] => {
+    const idx = lines.findIndex((l) => l.id === lineId);
+    if (idx === -1) return [];
+    const ids = [lines[idx].id];
+    for (let i = idx + 1; i < lines.length; i++) {
+      if (lines[i].measureStart === false) {
+        ids.push(lines[i].id);
+      } else {
+        break;
+      }
+    }
+    return ids;
+  }, []);
+
+  const moveMeasure = useCallback((lineId: string, direction: 'up' | 'down') => {
+    setActiveLines((prev) => {
+      const lineIds = getMeasureLines(lineId, prev);
+      if (lineIds.length === 0) return prev;
+      const firstIdx = prev.findIndex((l) => l.id === lineIds[0]);
+      const lastIdx = firstIdx + lineIds.length - 1;
+
+      if (direction === 'up') {
+        let targetIdx = firstIdx - 1;
+        if (targetIdx < 0) return prev;
+        while (targetIdx > 0 && prev[targetIdx].measureStart === false) {
+          targetIdx--;
+        }
+        const measureBlock = prev.slice(firstIdx, lastIdx + 1);
+        const next = [...prev];
+        next.splice(firstIdx, lineIds.length);
+        next.splice(targetIdx, 0, ...measureBlock);
+        return next;
+      } else {
+        if (lastIdx >= prev.length - 1) return prev;
+        let targetEnd = lastIdx + 1;
+        while (targetEnd + 1 < prev.length && prev[targetEnd + 1].measureStart === false) {
+          targetEnd++;
+        }
+        const measureBlock = prev.slice(firstIdx, lastIdx + 1);
+        const next = [...prev];
+        next.splice(firstIdx, lineIds.length);
+        const insertAt = targetEnd - lineIds.length + 1;
+        next.splice(insertAt, 0, ...measureBlock);
+        return next;
+      }
+    });
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
+    console.log('[AddSong] Moved measure', lineId, direction);
+  }, [setActiveLines, getMeasureLines]);
+
+  const handleMeasureLongPress = useCallback((lineId: string) => {
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    }
+    setReorderLineId(lineId);
+    console.log('[AddSong] Long press on measure line:', lineId);
+  }, []);
 
   const insertLineAt = useCallback((afterIndex: number, type: 'blank' | 'bar') => {
     const line: EditorLine = type === 'blank'
@@ -958,7 +1019,7 @@ export default function AddSongScreen() {
   }, [insertLineAt, lyricsMode]);
 
   const renderEditorLine = useCallback(
-    (line: EditorLine, isChordOnly: boolean, measureNumber?: number) => {
+    (line: EditorLine, isChordOnly: boolean, measureNumber?: number, isFirstOfMeasure?: boolean) => {
       if (line.lineType === 'blank') {
         return (
           <View key={line.id} style={styles.blankLineBox}>
@@ -983,10 +1044,14 @@ export default function AddSongScreen() {
       return (
         <View key={line.id} style={styles.editorLineBox}>
           <View style={styles.lineTopRow}>
-            {measureNumber !== undefined && line.measureStart !== false && (
-              <View style={styles.measureBadge}>
+            {measureNumber !== undefined && isFirstOfMeasure && (
+              <Pressable
+                onLongPress={() => handleMeasureLongPress(line.id)}
+                delayLongPress={400}
+                style={styles.measureBadge}
+              >
                 <Text style={styles.measureBadgeText}>{t.measure} {measureNumber}</Text>
-              </View>
+              </Pressable>
             )}
             {line.measureStart === false && (
               <View style={styles.measureContinueBadge}>
@@ -1101,7 +1166,7 @@ export default function AddSongScreen() {
         </View>
       );
     },
-    [handleAddChordTap, handleChordMove, handleChordDelete, handleDeleteLine, handleLineLayout, handleToggleOctave, addLineInMeasure, lineWidths, selectedChordId, selectedChordLineId, selectedChordObj, clearSelection, t.addBlankLine, t.octaveUp, t.octaveDown, t.octaveNormal, t.measure, t.addLineInMeasure]
+    [handleAddChordTap, handleChordMove, handleChordDelete, handleDeleteLine, handleLineLayout, handleToggleOctave, addLineInMeasure, handleMeasureLongPress, lineWidths, selectedChordId, selectedChordLineId, selectedChordObj, clearSelection, t.addBlankLine, t.octaveUp, t.octaveDown, t.octaveNormal, t.measure, t.addLineInMeasure]
   );
 
   return (
@@ -1444,12 +1509,13 @@ export default function AddSongScreen() {
                   {(() => {
                     let measureNum = 0;
                     return chordOnlyLines.map((line, idx) => {
-                      if (line.lineType === 'blank' || line.measureStart !== false) {
+                      const isFirstOfMeasure = line.lineType !== 'blank' && line.measureStart !== false;
+                      if (isFirstOfMeasure) {
                         measureNum++;
                       }
                       return (
                         <React.Fragment key={line.id}>
-                          {renderEditorLine(line, true, line.lineType !== 'blank' ? measureNum : undefined)}
+                          {renderEditorLine(line, true, line.lineType !== 'blank' ? measureNum : undefined, isFirstOfMeasure)}
                           {idx < chordOnlyLines.length - 1 && renderInsertButton(idx)}
                         </React.Fragment>
                       );
@@ -1711,7 +1777,6 @@ export default function AddSongScreen() {
               let measureNum = 0;
               return previewLines.map((line) => {
                 if (line.lineType === 'blank') {
-                  measureNum++;
                   return <View key={line.id} style={styles.previewBlankSpacer} />;
                 }
                 const isMeasureStart = line.measureStart !== false;
@@ -1852,6 +1917,56 @@ export default function AddSongScreen() {
             <View style={{ height: 40 }} />
           </ScrollView>
         </View>
+      </Modal>
+
+      <Modal
+        visible={reorderLineId !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setReorderLineId(null)}
+      >
+        <TouchableOpacity
+          style={styles.reorderOverlay}
+          activeOpacity={1}
+          onPress={() => setReorderLineId(null)}
+        >
+          <View style={styles.reorderCard}>
+            <Text style={styles.reorderTitle}>{t.measure}</Text>
+            <View style={styles.reorderButtons}>
+              <TouchableOpacity
+                style={styles.reorderBtn}
+                onPress={() => {
+                  if (reorderLineId) {
+                    moveMeasure(reorderLineId, 'up');
+                  }
+                }}
+                activeOpacity={0.7}
+              >
+                <ArrowUp size={18} color={Colors.primary} />
+                <Text style={styles.reorderBtnText}>{t.moveMeasureUp}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.reorderBtn}
+                onPress={() => {
+                  if (reorderLineId) {
+                    moveMeasure(reorderLineId, 'down');
+                  }
+                }}
+                activeOpacity={0.7}
+              >
+                <ArrowDown size={18} color={Colors.primary} />
+                <Text style={styles.reorderBtnText}>{t.moveMeasureDown}</Text>
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity
+              style={styles.reorderCloseBtn}
+              onPress={() => setReorderLineId(null)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.reorderCloseBtnText}>{t.cancel}</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
       </Modal>
     </KeyboardAvoidingView>
   );
@@ -2121,12 +2236,7 @@ const styles = StyleSheet.create({
   },
   chordBadgeSelected: {
     borderWidth: 1,
-    borderColor: '#FFD700',
-    shadowColor: '#FFD700',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.5,
-    shadowRadius: 6,
-    elevation: 6,
+    borderColor: 'rgba(255,255,255,0.5)',
   },
   chordBadgeText: {
     fontSize: 13,
@@ -2826,5 +2936,58 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 1,
     backgroundColor: Colors.border,
+  },
+  reorderOverlay: {
+    flex: 1,
+    backgroundColor: Colors.overlay,
+    justifyContent: 'center' as const,
+    alignItems: 'center' as const,
+    padding: 30,
+  },
+  reorderCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: 20,
+    padding: 20,
+    width: '100%' as const,
+    maxWidth: 280,
+    alignItems: 'center' as const,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+  },
+  reorderTitle: {
+    fontSize: 16,
+    fontWeight: '700' as const,
+    color: Colors.text,
+    marginBottom: 16,
+  },
+  reorderButtons: {
+    width: '100%' as const,
+    gap: 8,
+    marginBottom: 16,
+  },
+  reorderBtn: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 12,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  reorderBtnText: {
+    fontSize: 15,
+    fontWeight: '600' as const,
+    color: Colors.primary,
+  },
+  reorderCloseBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 24,
+  },
+  reorderCloseBtnText: {
+    fontSize: 14,
+    fontWeight: '600' as const,
+    color: Colors.textMuted,
   },
 });

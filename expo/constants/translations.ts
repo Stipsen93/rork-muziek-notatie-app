@@ -234,6 +234,8 @@ export interface Translations {
   // Measure grouping
   addLineInMeasure: string;
   measure: string;
+  moveMeasureUp: string;
+  moveMeasureDown: string;
 }
 
 const nl: Translations = {
@@ -449,6 +451,8 @@ const nl: Translations = {
 
   addLineInMeasure: 'Regel toevoegen in maat',
   measure: 'Maat',
+  moveMeasureUp: 'Omhoog',
+  moveMeasureDown: 'Omlaag',
 };
 
 const en: Translations = {
@@ -664,6 +668,8 @@ const en: Translations = {
 
   addLineInMeasure: 'Add line in measure',
   measure: 'Bar',
+  moveMeasureUp: 'Move up',
+  moveMeasureDown: 'Move down',
 };
 
 export const translations: Record<Language, Translations> = { en, nl };

@@ -206,7 +206,6 @@ export default function SongViewerScreen() {
           let measureNum = 0;
           return transposedLines.map((line) => {
             if (line.lineType === 'blank') {
-              measureNum++;
               return <View key={line.id} style={styles.blankLineSpacer} />;
             }
             const isMeasureStart = line.measureStart !== false;
