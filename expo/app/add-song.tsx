@@ -1627,15 +1627,6 @@ export default function AddSongScreen() {
         onRequestClose={() => setShowFolderModal(false)}
       >
         <View style={styles.modalContainer}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>{t.selectFolder}</Text>
-            <TouchableOpacity
-              onPress={() => setShowFolderModal(false)}
-              hitSlop={8}
-            >
-              <X color={Colors.textSecondary} size={22} />
-            </TouchableOpacity>
-          </View>
           <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
             <TouchableOpacity
               style={[
@@ -1671,9 +1662,8 @@ export default function AddSongScreen() {
                     isSelected && styles.folderOptionSelected,
                   ]}
                   onPress={() => {
-                    setSelectedFolderIds((prev) =>
-                      isSelected ? prev.filter((fid) => fid !== folder.id) : [...prev, folder.id]
-                    );
+                    setSelectedFolderIds([folder.id]);
+                    setShowFolderModal(false);
                     if (Platform.OS !== 'web') {
                       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                     }
