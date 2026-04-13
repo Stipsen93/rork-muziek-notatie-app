@@ -1,6 +1,7 @@
 import { Tabs } from "expo-router";
 import { Music, Compass, User } from "lucide-react-native";
 import React from "react";
+import { Platform } from "react-native";
 import Colors from "@/constants/colors";
 import { useLanguage } from "@/hooks/useLanguageContext";
 
@@ -15,6 +16,9 @@ export default function TabLayout() {
         tabBarStyle: {
           backgroundColor: Colors.surface,
           borderTopColor: Colors.border,
+          height: Platform.OS === 'ios' ? 92 : 68,
+          paddingBottom: Platform.OS === 'ios' ? 28 : 10,
+          paddingTop: 8,
         },
         headerShown: false,
       }}
