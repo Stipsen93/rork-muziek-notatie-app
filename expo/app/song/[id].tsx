@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,9 +8,11 @@ import {
   Modal,
   Alert,
   Platform,
+  NativeSyntheticEvent,
+  NativeScrollEvent,
 } from 'react-native';
 import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
-import { ChevronDown, Check, X, Trash2, Pencil, Circle, ChevronsUp, ChevronsDown } from 'lucide-react-native';
+import { ChevronDown, Check, X, Trash2, Pencil, Circle, ChevronsUp, ChevronsDown, ChevronUp } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import Colors from '@/constants/colors';
 import { INSTRUMENTS } from '@/constants/instruments';
@@ -61,10 +63,48 @@ export default function SongViewerScreen() {
   );
 
   const [lineWidth, setLineWidth] = useState<number>(0);
+  const [viewportH, setViewportH] = useState<number>(0);
+  const [naturalH, setNaturalH] = useState<number>(0);
+  const [currentPage, setCurrentPage] = useState<number>(0);
+  const pageScrollRef = useRef<ScrollView>(null);
 
-  const handleContentLayout = useCallback((e: { nativeEvent: { layout: { width: number } } }) => {
+  const handleViewportLayout = useCallback((e: { nativeEvent: { layout: { width: number; height: number } } }) => {
     setLineWidth(e.nativeEvent.layout.width - 32);
+    setViewportH(e.nativeEvent.layout.height);
   }, []);
+
+  const handleNaturalLayout = useCallback((e: { nativeEvent: { layout: { height: number } } }) => {
+    setNaturalH(e.nativeEvent.layout.height);
+  }, []);
+
+  const MIN_SCALE = 0.6;
+  const TOP_PAD = 16;
+  const BOTTOM_PAD = 24;
+  const usableH = Math.max(0, viewportH - TOP_PAD - BOTTOM_PAD);
+
+  const { fitScale, totalPages } = useMemo(() => {
+    if (!usableH || !naturalH) return { fitScale: 1, totalPages: 1 };
+    if (naturalH <= usableH) return { fitScale: 1, totalPages: 1 };
+    const fit = usableH / naturalH;
+    if (fit >= MIN_SCALE) return { fitScale: fit, totalPages: 1 };
+    const scaled = naturalH * MIN_SCALE;
+    return { fitScale: MIN_SCALE, totalPages: Math.max(1, Math.ceil(scaled / usableH)) };
+  }, [usableH, naturalH]);
+
+  const handlePageScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!viewportH) return;
+    const p = Math.round(e.nativeEvent.contentOffset.y / viewportH);
+    setCurrentPage(p);
+  }, [viewportH]);
+
+  const goToPage = useCallback((p: number) => {
+    const clamped = Math.max(0, Math.min(totalPages - 1, p));
+    pageScrollRef.current?.scrollTo({ y: clamped * viewportH, animated: true });
+    setCurrentPage(clamped);
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+  }, [totalPages, viewportH]);
 
   const transposedLines = useMemo(() => {
     if (!song) return [];
@@ -151,6 +191,67 @@ export default function SongViewerScreen() {
     console.log('[SongViewer] Instrument changed to:', key);
   }, []);
 
+  const renderLines = (lines: typeof transposedLines) => {
+    let measureNum = 0;
+    return (
+      <View style={styles.linesContainer}>
+        {lines.map((line) => {
+          if (line.lineType === 'blank') {
+            return <View key={line.id} style={styles.blankLineSpacer} />;
+          }
+          const isMeasureStart = line.measureStart !== false;
+          if (isMeasureStart) {
+            measureNum++;
+          }
+          return (
+            <View key={line.id}>
+              {isMeasureStart && (
+                <View style={styles.measureSeparator}>
+                  <Text style={styles.measureNumber}>{measureNum}</Text>
+                  <View style={styles.measureLine} />
+                </View>
+              )}
+              <View style={styles.lineBlock}>
+                {line.chords.length > 0 && (
+                  <View style={styles.chordLine}>
+                    {line.chords.map((chord) => {
+                      const octave = (chord as { octave?: number }).octave ?? 0;
+                      return (
+                        <View
+                          key={chord.id}
+                          style={[
+                            styles.chordWithOctave,
+                            { left: (chord as { resolvedLeft?: number }).resolvedLeft ?? chord.charIndex * CHAR_WIDTH },
+                          ]}
+                        >
+                          <Text style={styles.chordText}>{chord.chord}</Text>
+                          {octave === 1 && (
+                            <ChevronsUp size={10} color={Colors.accent} style={styles.octaveIcon} />
+                          )}
+                          {octave === -1 && (
+                            <ChevronsDown size={10} color={Colors.accent} style={styles.octaveIcon} />
+                          )}
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+                {line.text ? (
+                  <View style={styles.lyricLineContainer}>
+                    <Text style={styles.lyricText}>{line.text}</Text>
+                    <View style={styles.lyricUnderline} />
+                  </View>
+                ) : line.chords.length > 0 ? (
+                  <View style={styles.emptyLineSpacing} />
+                ) : null}
+              </View>
+            </View>
+          );
+        })}
+      </View>
+    );
+  };
+
   if (!song) {
     return (
       <View style={styles.emptyContainer}>
@@ -196,77 +297,73 @@ export default function SongViewerScreen() {
         </View>
       )}
 
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        onLayout={handleContentLayout}
-      >
-        {(() => {
-          let measureNum = 0;
-          return transposedLines.map((line) => {
-            if (line.lineType === 'blank') {
-              return <View key={line.id} style={styles.blankLineSpacer} />;
-            }
-            const isMeasureStart = line.measureStart !== false;
-            if (isMeasureStart) {
-              measureNum++;
-            }
-            return (
-              <View key={line.id}>
-                {isMeasureStart && (
-                  <View style={styles.measureSeparator}>
-                    <Text style={styles.measureNumber}>{measureNum}</Text>
-                    <View style={styles.measureLine} />
-                  </View>
-                )}
-                <View style={styles.lineBlock}>
-                  {line.chords.length > 0 && (
-                    <View style={styles.chordLine}>
-                      {line.chords.map((chord) => {
-                        const octave = (chord as { octave?: number }).octave ?? 0;
-                        return (
-                          <View
-                            key={chord.id}
-                            style={[
-                              styles.chordWithOctave,
-                              { left: (chord as { resolvedLeft?: number }).resolvedLeft ?? chord.charIndex * CHAR_WIDTH },
-                            ]}
-                          >
-                            <Text style={styles.chordText}>
-                              {chord.chord}
-                            </Text>
-                            {octave === 1 && (
-                              <ChevronsUp size={10} color={Colors.accent} style={styles.octaveIcon} />
-                            )}
-                            {octave === -1 && (
-                              <ChevronsDown size={10} color={Colors.accent} style={styles.octaveIcon} />
-                            )}
-                          </View>
-                        );
-                      })}
-                    </View>
-                  )}
-                  {line.text ? (
-                    <View style={styles.lyricLineContainer}>
-                      <Text style={styles.lyricText}>{line.text}</Text>
-                      <View style={styles.lyricUnderline} />
-                    </View>
-                  ) : line.chords.length > 0 ? (
-                    <View style={styles.emptyLineSpacing} />
-                  ) : null}
-                </View>
+      <View style={styles.scrollView} onLayout={handleViewportLayout}>
+        {totalPages > 1 ? (
+          <ScrollView
+            ref={pageScrollRef}
+            style={StyleSheet.absoluteFill}
+            pagingEnabled
+            snapToInterval={viewportH}
+            snapToAlignment="start"
+            decelerationRate="fast"
+            showsVerticalScrollIndicator={false}
+            onScroll={handlePageScroll}
+            scrollEventThrottle={16}
+          >
+            <View style={{ height: naturalH * fitScale + BOTTOM_PAD }}>
+              <View
+                onLayout={handleNaturalLayout}
+                style={[styles.scaledContent, { transform: [{ scale: fitScale }], width: `${100 / fitScale}%` }]}
+              >
+                {renderLines(transposedLines)}
               </View>
-            );
-          });
-        })()}
+            </View>
+          </ScrollView>
+        ) : (
+          <View style={StyleSheet.absoluteFill}>
+            <View
+              onLayout={handleNaturalLayout}
+              style={[styles.scaledContent, { transform: [{ scale: fitScale }], width: `${100 / fitScale}%` }]}
+            >
+              {renderLines(transposedLines)}
+            </View>
+          </View>
+        )}
 
         {transposedLines.length === 0 && (
           <View style={styles.noContent}>
             <Text style={styles.noContentText}>{t.noContent}</Text>
           </View>
         )}
-      </ScrollView>
+
+        {totalPages > 1 && (
+          <View pointerEvents="box-none" style={styles.pagerOverlay}>
+            {currentPage > 0 && (
+              <TouchableOpacity
+                style={[styles.pagerBtn, styles.pagerBtnTop]}
+                onPress={() => goToPage(currentPage - 1)}
+                activeOpacity={0.8}
+                testID="page-up-btn"
+              >
+                <ChevronUp color={Colors.white} size={22} />
+              </TouchableOpacity>
+            )}
+            <View style={styles.pageIndicator} pointerEvents="none">
+              <Text style={styles.pageIndicatorText}>{currentPage + 1}/{totalPages}</Text>
+            </View>
+            {currentPage < totalPages - 1 && (
+              <TouchableOpacity
+                style={[styles.pagerBtn, styles.pagerBtnBottom]}
+                onPress={() => goToPage(currentPage + 1)}
+                activeOpacity={0.8}
+                testID="page-down-btn"
+              >
+                <ChevronDown color={Colors.white} size={22} />
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+      </View>
 
       <View style={styles.bottomBar}>
         {isFromBubblemap ? (
@@ -465,11 +562,52 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     flex: 1,
+    position: 'relative',
   },
-  scrollContent: {
+  scaledContent: {
+    position: 'absolute',
+    top: 16,
+    left: 0,
+    transformOrigin: 'top left' as 'top left',
+  },
+  linesContainer: {
     paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 100,
+    paddingBottom: 16,
+  },
+  pagerOverlay: {
+    position: 'absolute',
+    right: 12,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 10,
+  },
+  pagerBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  pagerBtnTop: {},
+  pagerBtnBottom: {},
+  pageIndicator: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  pageIndicatorText: {
+    color: Colors.white,
+    fontSize: 12,
+    fontWeight: '700' as const,
   },
   lineBlock: {
     marginBottom: 4,
